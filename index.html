@@ -1638,7 +1638,7 @@ function drawPanel() {
       const ex = t.biome !== undefined ? `  ·  only in ${BIOMES[t.biome].name}` : '';
       if (disc.has(hi)) g.fillText(`${t.name}  ·  ${TIERS[t.tier].name}  ·  $${fmt(t.value)}  ·  1 in ${fmtInt(oddsOf(oddsTable(t), hi))}${ex}`, 22, 598);
       else g.fillText(`???  ·  ${TIERS[t.tier].name}${ex}  ·  push one off the edge`, 22, 598);
-    } else { g.fillStyle = '#6f7fb8'; g.font = `21px ${FONT}`; g.fillText('Point at a brick to see what it is. Border = rarity. Gold dot = only spawns in one biome.', 22, 598); }
+    } else { g.fillStyle = '#6f7fb8'; g.font = `21px ${FONT}`; g.fillText('Hold a controller near a brick to see what it is. Border = rarity. Gold dot = only spawns in one biome.', 22, 598); }
   } else if (page === 'biomes') {
     BIOMES.forEach((b, i) => {
       const x = 14 + (i % 2) * 502, y = 138 + Math.floor(i / 2) * 88, now = i === curBiome;
@@ -2244,7 +2244,7 @@ function makeHat(id) {
   }
   return g;
 }
-// lasers (only shown while you point at the menu board)
+// the cursor and a short guide line (only shown while a controller tip is close to the menu board or tutorial panel)
 const laserMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
 const lasers = SIDES.map(() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 1, 6), laserMat); m.visible = false; scene.add(m); return m; });
 const laserDots = SIDES.map(() => {                                           // the cursor: a white ring with a black outline where the beam lands
@@ -2276,7 +2276,6 @@ renderer.xr.addEventListener('sessionstart', () => {
   rig.position.set(0, 0, spawnPoint()); loco.reset();
   const session = renderer.xr.getSession();
   session.addEventListener('selectstart', onSelect);
-  session.addEventListener('selectend', e => { if (Ui.drag) { Ui.drag = null; save(); } });
   applyGrowth(); tutModeChanged();
 });
 renderer.xr.addEventListener('sessionend', () => {
@@ -2286,18 +2285,38 @@ renderer.xr.addEventListener('sessionend', () => {
   for (const l of lasers) l.visible = false; for (const d of laserDots) d.visible = false;
   { const iv = document.getElementById('intro'); if (iv) iv.style.display = ''; }
 });
-function onSelect(e) {
+function onSelect(e) {          // the trigger only takes photos: menus are tapped with the tip of a controller (see tapPanel)
   audio(); startMusic();
-  const ref = renderer.xr.getReferenceSpace(); if (!ref || !e.frame) return;
-  const pose = e.frame.getPose(e.inputSource.targetRaySpace, ref); if (!pose) return;
-  const p = pose.transform.position, o = pose.transform.orientation;
-  const G = vrG();
-  _v1.set(rig.position.x + p.x * G, rig.position.y + (p.y - calib.off) * G, rig.position.z + p.z * G);
-  _v2.set(0, 0, -1).applyQuaternion(_q.set(o.x, o.y, o.z, o.w));
-  if (tutMesh.visible) { const ht = panelRayHit(tutMesh, _v1, _v2, tutRegions, TUT_PW, TUT_PH, TUT_W, TUT_H); if (ht.hit) { if (ht.id) { tutActivate(ht.id); haptic(e.inputSource.handedness, 0.6, 40); } return; } }
-  const h = panelRayHit(menuBoard, _v1, _v2);
-  if (h.hit && h.id) { Ui.used = true; activate(h.id, h.px, h.py); Ui.side = e.inputSource.handedness; haptic(e.inputSource.handedness, 0.6, 40); }
-  else if (!h.hit && Cam.on && e.inputSource.handedness === Cam.hand && Cam.g && Cam.g.visible) camPhoto();      // trigger of the camera hand = photo
+  if (Cam.on && e.inputSource.handedness === Cam.hand && Cam.g && Cam.g.visible) camPhoto();
+}
+// ---- tap to click: touch the tip of a controller to the menu board (or the tutorial panel) like a finger on a screen ----
+const TAP = { near: 0.25, arm: 0.01, pull: 0.03, back: -0.15 }, tapArmed = [false, false], tapMesh = [null, null], _tl = new THREE.Vector3();
+const _pt = { ok: false, id: null, depth: 0, px: 0, py: 0, x: 0, y: 0, z: 0, mesh: null };
+function panelTip(mesh, tip, regs = regions, pw = PW, ph = PH, cw = CW, ch = CH) {      // where a tip is relative to a panel; depth is in metres, > 0 = in front of the surface
+  _pt.ok = false; _pt.id = null; _pt.mesh = mesh;
+  if (!mesh.visible) return _pt;
+  mesh.updateMatrixWorld(true); _inv.copy(mesh.matrixWorld).invert(); _tl.copy(tip).applyMatrix4(_inv);
+  if (Math.abs(_tl.x) > pw / 2 || Math.abs(_tl.y) > ph / 2) return _pt;
+  _pt.ok = true; _pt.depth = _tl.z * mesh.scale.x; _pt.px = (_tl.x / pw + 0.5) * cw; _pt.py = (0.5 - _tl.y / ph) * ch;
+  _hw3.set(_tl.x, _tl.y, 0).applyMatrix4(mesh.matrixWorld); _pt.x = _hw3.x; _pt.y = _hw3.y; _pt.z = _hw3.z;
+  for (let k = regs.length - 1; k >= 0; k--) { const r = regs[k]; if (_pt.px >= r.x && _pt.px <= r.x + r.w && _pt.py >= r.y && _pt.py <= r.y + r.h) { _pt.id = r.id; break; } }
+  return _pt;
+}
+const tapNear = r => r.ok && r.depth < TAP.near && r.depth > TAP.back;
+function tapPanel(i, tip) {          // the panel this hand's tip is close to (or null); a press = crossing the surface from the front after being in front of it
+  let r = null;
+  if (tutMesh.visible) { r = panelTip(tutMesh, tip, tutRegions, TUT_PW, TUT_PH, TUT_W, TUT_H); if (!tapNear(r)) r = null; }
+  if (!r) { r = panelTip(menuBoard, tip); if (!tapNear(r)) r = null; }
+  if (!r) { tapArmed[i] = false; return null; }
+  if (tapMesh[i] !== r.mesh) { tapMesh[i] = r.mesh; tapArmed[i] = false; }
+  if (r.depth > TAP.arm) tapArmed[i] = true;
+  else if (tapArmed[i] && r.depth <= 0) { tapArmed[i] = false; tapClick(i, r); }
+  return r;
+}
+function tapClick(i, r) {
+  audio(); startMusic(); if (!r.id) return;
+  if (r.mesh === tutMesh) tutActivate(r.id); else { Ui.used = true; Ui.side = SIDES[i]; activate(r.id, r.px, r.py); }
+  haptic(SIDES[i], 0.6, 40);
 }
 
 /* ---- automatic height calibration ----
@@ -2305,7 +2324,7 @@ function onSelect(e) {
    matter how your Quest floor level / boundary is set (even if it is set wrongly, or the headset reports heights from your head). The game watches
    your real head height, takes the height you usually hold your head at (a high percentile over the last few seconds, so ducking does not
    count) and shifts the whole view by the difference: instantly once at the start, then gently if it drifts. There is nothing to press. */
-const CALIB = { EYE: 0.9, WIN: 600, PCT: 0.8, MIN_N: 40, CHECK: 0.4, RATE_UP: 0.5, RATE_DOWN: 0.08 };
+const CALIB = { EYE: 0.88, WIN: 600, PCT: 0.8, MIN_N: 40, CHECK: 0.4, RATE_UP: 0.5, RATE_DOWN: 0.08 };
 const calib = { off: 0, ring: [], t: 0, set: false, lastRaw: 1.6 };
 function calibReset() { calib.ring.length = 0; calib.t = 0; calib.set = false; }
 function setCalibOffset(o) {
@@ -2353,7 +2372,7 @@ function vrFrame(dt, frame) {
   if (loco.respawned) { popup('Splash!', 'Back to the platform', '#ffffff', rig.position.x, 1.8, rig.position.z - 2, 1); }
   for (let i = 0; i < 2; i++) if (loco.touch[i] && !wasTouch[i]) haptic(SIDES[i], 0.25, 25);
   updateLocalApe(true);
-  // hands are the pushers; the controller ray is only used to point at the menu board (and the tutorial panel)
+  // hands are the pushers; a controller tip close to the menu board (or the tutorial panel) works as a finger: tap to click
   let hover = null, tutHov = null;
   for (let i = 0; i < 2; i++) {
     const H = hands[SIDES[i]], P = pushers[SIDES[i]];
@@ -2366,11 +2385,19 @@ function vrFrame(dt, frame) {
     } else { P.active = false; P.valid = false; }
     if (H.rayOk) {
       _v1.set(rig.position.x + H.rayO.x, rig.position.y + H.rayO.y, rig.position.z + H.rayO.z);
-      const ht = tutMesh.visible ? panelRayHit(tutMesh, _v1, H.rayD, tutRegions, TUT_PW, TUT_PH, TUT_W, TUT_H) : null;
-      if (ht && ht.hit) { _v2.set(ht.x, ht.y, ht.z); setLaser(i, _v1, _v2); if (ht.id) tutHov = ht.id; continue; }
-      const h = panelRayHit(menuBoard, _v1, H.rayD);
-      if (Ui.drag && Ui.side === SIDES[i] && h.hit) setPicker(Ui.drag, h.px, h.py);
-      if (h.hit) { _v2.set(h.x, h.y, h.z); setLaser(i, _v1, _v2); if (h.id) hover = h.id; const cs = vrG() * (h.id ? 1.35 : 1); laserDots[i].scale.set(cs, cs, cs); } else { lasers[i].visible = false; laserDots[i].visible = false; }
+      const r = tapPanel(i, _v1);
+      if (r) {
+        _v2.set(r.x, r.y, r.z); setLaser(i, _v1, _v2);
+        if (r.mesh === tutMesh) { if (r.id) tutHov = r.id; }
+        else {
+          if (r.id) hover = r.id;
+          if (Ui.drag && Ui.side === SIDES[i]) { if (r.depth < TAP.pull) setPicker(Ui.drag, r.px, r.py); else { Ui.drag = null; save(); } }
+        }
+        const cs = vrG() * (r.id ? 1.35 : 1); laserDots[i].scale.set(cs, cs, cs);
+      } else {
+        lasers[i].visible = false; laserDots[i].visible = false;
+        if (Ui.drag && Ui.side === SIDES[i]) { Ui.drag = null; save(); }
+      }
     } else { lasers[i].visible = false; laserDots[i].visible = false; }
   }
   setHover(hover); if (tutHov !== tutHover) { tutHover = tutHov; TUT.dirty = true; }
@@ -2849,7 +2876,7 @@ function drawCamPage(g) {
     if (p) { g.save(); rr(g, x, y, 160, 90, 10); g.clip(); g.drawImage(p.cv, x, y, 160, 90); g.restore(); regions.push({ x, y, w: 160, h: 90, id }); }
     g.strokeStyle = p ? (hov ? '#fff' : 'rgba(255,255,255,0.35)') : 'rgba(255,255,255,0.12)'; g.lineWidth = hov && p ? 4 : 2; rr(g, x, y, 160, 90, 10); g.stroke();
   }
-  g.fillStyle = '#6f7fb8'; g.font = `18px ${FONT}`; g.textAlign = 'left'; g.fillText(Photos.length ? 'Point at a photo and pull the trigger to view it.' : 'No photos yet.', 516, 524, 488);
+  g.fillStyle = '#6f7fb8'; g.font = `18px ${FONT}`; g.textAlign = 'left'; g.fillText(Photos.length ? 'Tap a photo to view it.' : 'No photos yet.', 516, 524, 488);
 }
 function drawPhotoPage(g) {
   const p = Photos[Cam.view]; if (!p) { drawCamPage(g); return; }
@@ -2908,7 +2935,7 @@ const lvSum = () => { let n = 0; for (const k in S.lvl) n += S.lvl[k]; return n;
 const TUT_STEPS = [
   { id: 'welcome', title: 'Welcome to Ape Collectors!', next: 'START', lines: () => ['Knock bricks off the edge of the platform to earn money.', 'Move like in Gorilla Tag: push the floor with your hands to walk, and swing your arms to jump.', 'Your height is set up automatically.'] },
   { id: 'push', title: 'Push bricks off', skip: 'SKIP STEP', lines: () => ['Swing your hands THROUGH a brick to knock it off the edge and watch it fall.', 'Each brick you push off pays money. Push several in a row for a combo bonus.'], enter: () => { TUT.base = { pushed: S.pushed }; }, done: () => S.pushed > TUT.base.pushed },
-  { id: 'menu', title: 'Open your menu', skip: 'SKIP STEP', lines: () => ['The menu is the board on the left edge of the platform.', 'Point a controller at it and pull the trigger to click.'], done: () => Ui.used },
+  { id: 'menu', title: 'Open your menu', skip: 'SKIP STEP', lines: () => ['The menu is the board on the left edge of the platform.', 'Tap it with the tip of a controller, like a touch screen.'], done: () => Ui.used },
   { id: 'buy', title: 'Buy upgrades', skip: 'SKIP STEP', lines: () => ['On the SHOP tab, press a green price button to buy an upgrade.', 'Expand Map, Spawn Speed, Money Multiplier, Speed, Spawn Limit and Growth (become a giant!).', TUT.gift > 0 ? `You got $${fmtInt(TUT.gift)} to get started.` : 'Upgrades get pricier as you level them.'],
     enter: () => { const c = Math.min(...UPS.filter(u => S.lvl[u.key] < u.max).map(u => u.cost(S.lvl[u.key]))); TUT.gift = c <= 100000 ? Math.max(0, Math.ceil(c - S.money)) : 0; S.money += TUT.gift; TUT.base = { lv: lvSum() }; panelDirty = true; }, done: () => lvSum() > TUT.base.lv },
   { id: 'index', title: 'The Brick Index', next: 'NEXT', lines: () => [`The BRICKS tab is your collection: ${BRICKS.length} bricks in all.`, 'Push a brick off for the first time to discover it. A "?" means you have not found it yet.', 'A gold dot marks a brick that only spawns in one biome.'] },
@@ -2979,8 +3006,8 @@ function tutUpdate(dt) {
     if (!TUT.init) { TUT.yaw = hy; TUT.init = true; }
     let dy = hy - TUT.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     if (Math.abs(dy) > 0.55) TUT.yaw += dy * Math.min(1, dt * 3);
-    const k = 0.5 * G;
-    _tp.set(headWorld.x - Math.sin(TUT.yaw) * 1.5 * G, headWorld.y - 0.2 * G, headWorld.z - Math.cos(TUT.yaw) * 1.5 * G);
+    const k = 0.22 * G;       // close enough to tap with a controller
+    _tp.set(headWorld.x - Math.sin(TUT.yaw) * 0.65 * G, headWorld.y - 0.1 * G, headWorld.z - Math.cos(TUT.yaw) * 0.65 * G);
     tutMesh.position.copy(_tp); tutMesh.scale.set(k, k, k); tutMesh.lookAt(headWorld); tutMesh.visible = true;
   } else { tutMesh.visible = false; return; }
   if (TUT.dirty) drawTut();
