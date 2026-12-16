@@ -2122,7 +2122,7 @@ function placeChBoard() {          // a small standing sign ON the platform, rig
 // Next to the challenge board. Every update: bump VERSION and add an entry at the TOP of CHANGELOG (newest first). Keep each line short.
 const VERSION = '2.2.0';
 const CHANGELOG = [
-  { v: '2.2.0', date: '2026-12-15', notes: ['New SETTINGS tab: effects, music, mic, camera sharing', '6 graphics levels: Ultra Low to MAX (glow, shadows, sparkles)', 'Black and white menu and boards', 'The menu is now a board left of the challenge board', 'Menu cursor shows where you point', 'Smaller ape', 'Cleaner start screen'] },
+  { v: '2.2.0', date: '2026-12-15', notes: ['New SETTINGS tab: effects, music, mic, camera sharing', '6 graphics levels: Ultra Low to MAX (glow, shadows, sparkles)', 'Black and white menu and boards', 'The menu is now a board left of the challenge board', 'Tap the menu with a controller tip to click (no trigger)', 'Menu cursor shows where you tap', 'Lower height calibration: hands reach the floor with less bending', 'Smaller ape', 'Cleaner start screen'] },
   { v: '2.1.0', short: 'Handheld camera, new menu design, new ape model, size picker' },
   { v: '2.0.0', short: 'Ape Collectors: new name, ape player, voice chat, biomes' },
   { v: '1.5.0', short: 'Growth upgrade (5 levels) and first-time tutorial' },
@@ -2324,7 +2324,7 @@ function tapClick(i, r) {
    matter how your Quest floor level / boundary is set (even if it is set wrongly, or the headset reports heights from your head). The game watches
    your real head height, takes the height you usually hold your head at (a high percentile over the last few seconds, so ducking does not
    count) and shifts the whole view by the difference: instantly once at the start, then gently if it drifts. There is nothing to press. */
-const CALIB = { EYE: 0.88, WIN: 600, PCT: 0.8, MIN_N: 40, CHECK: 0.4, RATE_UP: 0.5, RATE_DOWN: 0.08 };
+const CALIB = { EYE: 0.78, WIN: 600, PCT: 0.8, MIN_N: 40, CHECK: 0.4, RATE_UP: 0.5, RATE_DOWN: 0.08 };
 const calib = { off: 0, ring: [], t: 0, set: false, lastRaw: 1.6 };
 function calibReset() { calib.ring.length = 0; calib.t = 0; calib.set = false; }
 function setCalibOffset(o) {
@@ -2622,7 +2622,7 @@ function makeTag(name, color) {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); sp.scale.set(0.55, 0.14, 1); return sp;
 }
-const APE = { ready: false, MS: 1.35, geo: {}, furTex: null, faceImg: null };   // MS = how much bigger than the model file the ape is drawn
+const APE = { ready: false, MS: 1.28, geo: {}, furTex: null, faceImg: null };   // MS = how much bigger than the model file the ape is drawn
 const _b64 = (s, T) => { const bin = atob(s), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new T(u8.buffer); };
 function apeInit() {
   for (const k in APE_DATA.geo) {
