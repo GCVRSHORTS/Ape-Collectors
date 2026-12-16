@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ape Collectors</title>
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#0b1226;font-family:system-ui,"Segoe UI",Roboto,sans-serif;color:#fff}
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,"Segoe UI",Roboto,sans-serif;color:#fff}
   canvas{display:block}
   #intro{position:fixed;left:0;right:0;top:12%;text-align:center;pointer-events:none;text-shadow:0 2px 12px #000}
-  #intro h1{font-size:clamp(34px,7vw,76px);margin:0 0 8px;letter-spacing:4px;color:#ffd54f}
+  #intro h1{font-size:clamp(34px,7vw,76px);margin:0 0 8px;letter-spacing:4px;color:#fff}
   #intro p{margin:6px 16px;font-size:clamp(15px,2.2vw,22px)} #intro .sm{font-size:clamp(13px,1.8vw,17px);opacity:.85}
 </style>
 <script type="importmap">
@@ -19,7 +19,7 @@
 </script>
 </head>
 <body>
-<div id="intro"><h1>APE COLLECTORS</h1><p>Knock bricks off the platform, collect them all and upgrade your ape.</p><p class="sm" id="ver"></p><p class="sm">This game is VR only. Put on your headset and press <b>ENTER VR</b> below.<br>Voice chat uses your microphone: allow it when asked.</p><p class="sm">Ape model "Monkeys place asset" by itz.ya.man.radiell (Sketchfab), CC BY 4.0.</p><div id="vrstat"></div></div>
+<div id="intro"><h1>APE COLLECTORS</h1><div id="vrstat"></div></div></div>
 <script type="module">
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
@@ -819,7 +819,7 @@ function cleanChallenge(c) {
 
 /* ============================ GAME STATE ============================ */
 const SAVE_KEY = 'apeCollectors_v1', OLD_SAVE_KEY = 'brickPusherVR_v2';      // old saves (Brick Pusher VR) are picked up once
-const S = { money: 0, lvl: { expand: 0, spawn: 0, mult: 0, speed: 0, limit: 0, growth: 0 }, pushed: 0, tutDone: false, name: '', music: true, fxLow: false, cos: cleanCos(null), uid: '', size: -1 };      // size: the Growth level you are using right now (-1 = always the biggest one you own)
+const S = { money: 0, lvl: { expand: 0, spawn: 0, mult: 0, speed: 0, limit: 0, growth: 0 }, pushed: 0, tutDone: false, name: '', music: true, fxLow: false, gfx: 3, ui: true, cos: cleanCos(null), uid: '', size: -1 };      // size: the Growth level you are using right now (-1 = always the biggest one you own)
 const CHS = { dk: '', wk: '', daily: [], weekly: null };      // today's challenges
 let savedCh = null;
 const disc = new Set();                                       // ids of bricks you have pushed off at least once
@@ -839,6 +839,8 @@ function load() {
       if (typeof j.name === 'string') S.name = cleanName(j.name);
       if (typeof j.music === 'boolean') S.music = j.music;
       if (typeof j.fxLow === 'boolean') S.fxLow = j.fxLow;
+      if (Number.isInteger(j.gfx)) S.gfx = clamp(j.gfx, 0, 5);
+      if (typeof j.ui === 'boolean') S.ui = j.ui;
       S.cos = cleanCos(j.cos); S.tutDone = j.tut === 1; S.uid = cleanId(j.uid); S.size = Number.isInteger(j.sz) ? clamp(j.sz, -1, CFG.growthMax) : -1;
       savedCh = j.ch && typeof j.ch === 'object' ? j.ch : null;
     }
@@ -846,8 +848,19 @@ function load() {
   if (!S.name || S.name === 'Player') S.name = 'Ape' + (100 + Math.floor(Math.random() * 900));
   if (!S.uid) S.uid = 'u' + Array.from({ length: 15 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
 }
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ money: S.money, lvl: S.lvl, pushed: S.pushed, name: S.name, music: S.music, fxLow: S.fxLow, cos: S.cos, tut: S.tutDone ? 1 : 0, sz: S.size, uid: S.uid, disc: [...disc], ch: { dk: CHS.dk, wk: CHS.wk, daily: CHS.daily, weekly: CHS.weekly } })); } catch (e) {} }
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ money: S.money, lvl: S.lvl, pushed: S.pushed, name: S.name, music: S.music, fxLow: S.fxLow, gfx: S.gfx, ui: S.ui, cos: S.cos, tut: S.tutDone ? 1 : 0, sz: S.size, uid: S.uid, disc: [...disc], ch: { dk: CHS.dk, wk: CHS.wk, daily: CHS.daily, weekly: CHS.weekly } })); } catch (e) {} }
 load();
+// graphics levels. scale: VR resolution (applies the next time you enter VR), fov: foveation (0 = sharp everywhere), fog: draw distance, wx: weather, fx: particles, lbl: brick labels
+const GFX_NAMES = ['ULTRA LOW', 'LOW', 'MEDIUM', 'HIGH', 'ULTRA HIGH', 'MAX'];
+const GFX = [
+  { scale: 0.6,  fov: 1,   fog: 0.45, scenery: false, wx: 0,   fx: 0.25, lbl: 6 },
+  { scale: 0.75, fov: 1,   fog: 0.6,  scenery: false, wx: 0.3, fx: 0.45, lbl: 10 },
+  { scale: 0.9,  fov: 1,   fog: 0.8,  scenery: true,  wx: 0.6, fx: 0.7,  lbl: 14 },
+  { scale: 1,    fov: 1,   fog: 1,    scenery: true,  wx: 1,   fx: 1,    lbl: 18 },
+  { scale: 1.15, fov: 0.5, fog: 1.2,  scenery: true,  wx: 1.3, fx: 1.25, lbl: 18, shadow: true },
+  { scale: 1.35, fov: 0,   fog: 1.5,  scenery: true,  wx: 1.8, fx: 1.5,  lbl: 24, shadow: true, bloom: true },
+];
+const gfx = () => GFX[S.gfx];
 const myColor = () => S.cos.col.name || nameColor(S.name);
 const myHandColor = () => S.cos.col.hand;
 const mapSize = () => CFG.mapSizes[S.lvl.expand];
@@ -1168,7 +1181,7 @@ function buildScenery(id) {
 let sceneryCur = null;
 function scenerySet(i) {
   const id = BIOMES[i].id; if (!sceneryGroups[id]) sceneryGroups[id] = buildScenery(id);
-  for (const k in sceneryGroups) sceneryGroups[k].visible = k === id; sceneryCur = sceneryGroups[id];
+  for (const k in sceneryGroups) sceneryGroups[k].visible = k === id && gfx().scenery; sceneryCur = sceneryGroups[id];
 }
 
 // ---- sky dome, sun / moon, clouds, aurora ----
@@ -1193,7 +1206,7 @@ function skySet(i, instant) {
   skyT.aurB = (AUR_COLS[b.id] || [0x66ffb0, 0x66c0ff])[1];
   if (instant) {
     skyMat.uniforms.top.value.copy(skyT.top); sunSprite.material.color.copy(skyT.sunCol); sunSprite.scale.set(skyT.disc, skyT.disc, 1);
-    scene.fog.near = skyT.fn; scene.fog.far = skyT.ff; swellMesh.material.color.copy(skyT.swc); swell2.material.color.copy(skyT.swc);
+    scene.fog.near = skyT.fn * gfx().fog; scene.fog.far = skyT.ff * gfx().fog; swellMesh.material.color.copy(skyT.swc); swell2.material.color.copy(skyT.swc);
     for (const c of clouds) { c.material.color.copy(skyT.cc); c.material.opacity = skyT.cloud * 0.9; }
     for (const m of auroras) { m.material.color.copy(skyT.aurA); m.material.opacity = skyT.aur * 0.5; }
   }
@@ -1205,7 +1218,7 @@ function skyUpdate(dt, k, t) {
   sunSprite.material.color.lerp(skyT.sunCol, k); const sz = sunSprite.scale.x + (skyT.disc - sunSprite.scale.x) * k; sunSprite.scale.set(sz, sz, 1);
   _sd.copy(skyT.dir).multiplyScalar(400).add(rig.position); sunSprite.position.copy(_sd);
   sun.position.copy(skyT.dir).multiplyScalar(14);
-  scene.fog.near += (skyT.fn - scene.fog.near) * k; scene.fog.far += (skyT.ff - scene.fog.far) * k;
+  scene.fog.near += (skyT.fn * gfx().fog - scene.fog.near) * k; scene.fog.far += (skyT.ff * gfx().fog - scene.fog.far) * k;
   for (const c of clouds) { const u = c.userData; u.a += dt * u.sp; c.position.set(Math.cos(u.a) * u.d + rig.position.x, u.y, Math.sin(u.a) * u.d + rig.position.z); c.material.color.lerp(skyT.cc, k); c.material.opacity += (skyT.cloud * 0.9 - c.material.opacity) * k; }
   auroraTex.offset.x += dt * 0.012;
   auroras.forEach((m, i) => { m.material.color.lerp(i % 2 ? skyT.aurA : _auB.set(skyT.aurB), k); m.material.opacity += (skyT.aur * (0.45 + 0.25 * Math.sin(t * 0.7 + i * 2)) - m.material.opacity) * k; m.position.y = 70 + i * 6 + Math.sin(t * 0.3 + i) * 3; });
@@ -1235,7 +1248,7 @@ let wxAcc = 0, shootT = 3;
 function weatherUpdate(dt) {
   const W = WEATHER[BIOMES[curBiome].id]; if (!W || Fx.n > 1100) return;
   const G = vrG(), cx = renderer.xr.isPresenting ? headWorld.x : 0, cz = renderer.xr.isPresenting ? headWorld.z : 0, R = 11 * G;
-  wxAcc += W.rate * dt * (S.fxLow ? 0.4 : 1) * Fx.q; let n = Math.floor(wxAcc); wxAcc -= n; n = Math.min(n, 6);
+  wxAcc += W.rate * dt * (S.fxLow ? 0.4 : 1) * Fx.q * gfx().wx; let n = Math.floor(wxAcc); wxAcc -= n; n = Math.min(n, 6);
   while (n-- > 0) {
     const a = Math.random() * 6.2832, d = Math.sqrt(Math.random()) * R, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, y = (W.h[0] + Math.random() * (W.h[1] - W.h[0])) * G;
     const vy = (W.vy[0] + Math.random() * (W.vy[1] - W.vy[0])) * G, wv = W.wind * G;
@@ -1252,7 +1265,7 @@ function tileInit(n) {
 }
 const _tc = new THREE.Color(), _te = new THREE.Color();
 function tileAnim(dt, t) {
-  const b = BIOMES[curBiome]; tilesMat.emissiveIntensity = b.glow * (1 + 0.3 * Math.sin(t * 1.6) + (b.id === 'galaxy' ? 0.15 * Math.sin(t * 5.1) : 0));
+  const b = BIOMES[curBiome]; tilesMat.emissiveIntensity = b.glow * (gfx().bloom ? 1.4 : 1) * (1 + 0.3 * Math.sin(t * 1.6) + (b.id === 'galaxy' ? 0.15 * Math.sin(t * 5.1) : 0));
   tileClock += dt; if (tileClock < 0.07 || !tileInfo.chk || !tiles.instanceColor) return; tileClock = 0;
   const A = skyT.wave, n = tileInfo.n; _te.set(b.edge);
   for (let k = 0; k < n * n; k++) {
@@ -1333,7 +1346,7 @@ function fxEmit(x, y, z, vx, vy, vz, life, s0, s1, rgb, a, kind, grav, drag) {
 }
 const fxCount = n => { const v = n * Fx.q; return Math.floor(v) + (Math.random() < v % 1 ? 1 : 0); };
 // particle budget: fewer particles when the arena is crowded, and a Low setting in the menu
-function fxQuality() { const n = bricks.length; return (S.fxLow ? 0.35 : 1) * (n > 220 ? 0.45 : n > 150 ? 0.6 : n > 100 ? 0.8 : 1); }
+function fxQuality() { const n = bricks.length; return (S.fxLow ? 0.35 : 1) * gfx().fx * (n > 220 ? 0.45 : n > 150 ? 0.6 : n > 100 ? 0.8 : 1); }
 function fxBurst(x, y, z, n, cols, speed, life, size, kind, grav, up, a = 0.95) {
   n = fxCount(n);
   for (let k = 0; k < n; k++) {
@@ -1382,6 +1395,7 @@ for (let i = 0; i < 16; i++) {
 }
 let popI = 0;
 function popup(text, sub, color, x, y, z, k) {
+  if (!S.ui) return;
   const p = pops[popI++ % pops.length], g = p.cv.getContext('2d');
   g.clearRect(0, 0, 512, 128); g.textAlign = 'center'; g.textBaseline = 'middle';
   g.lineWidth = 8; g.strokeStyle = 'rgba(0,0,0,.8)'; g.fillStyle = color;
@@ -1396,15 +1410,32 @@ const Photos = [];                                                // newest firs
 const PHOTO_MAX = 8, PHOTO_W = 480, PHOTO_H = 270, CAM_W = 384, CAM_H = 216;
 
 /* ============================ MENU CANVAS ============================ */
-// One canvas is shared by the desktop board and the VR wrist menu. Every clickable thing is a "region".
+// One canvas is shown on the menu board. Every clickable thing is a "region".
 const PW = 5, PH = 3.125, CW = 1024, CH = 640;
 const pcv = document.createElement('canvas'); pcv.width = CW; pcv.height = CH;
-const pctx = pcv.getContext('2d');
+const pctx = monoCtx(pcv.getContext('2d'));
 const ptex = new THREE.CanvasTexture(pcv); ptex.colorSpace = THREE.SRGBColorSpace; ptex.anisotropy = 4;
 const panelMat = new THREE.MeshBasicMaterial({ map: ptex, fog: false });
 const FONT = 'system-ui, "Segoe UI", Roboto, sans-serif';
 let page = 'shop', hoverId = null, lastPanelDraw = 0;
 const regions = [];
+// ---- black & white theme: every colour drawn on the menu and the boards becomes a grey. Game content that must keep its colour
+// (bricks, biome swatches, the fur picker) draws with g.keepColor = true. ----
+function colorLum(c) {                                            // 0..255 brightness of a CSS colour (#rgb, #rrggbb, rgb(), rgba()), or null if unknown
+  let m, r, g, b, a = 1;
+  if ((m = /^#([0-9a-f]{6})$/i.exec(c))) { const n = parseInt(m[1], 16); r = n >> 16 & 255; g = n >> 8 & 255; b = n & 255; }
+  else if ((m = /^#([0-9a-f]{3})$/i.exec(c))) { const n = parseInt(m[1], 16); r = (n >> 8 & 15) * 17; g = (n >> 4 & 15) * 17; b = (n & 15) * 17; }
+  else if ((m = /^rgba?\(([^)]+)\)/i.exec(c))) { const q = m[1].split(',').map(parseFloat); r = q[0]; g = q[1]; b = q[2]; if (q.length > 3) a = q[3]; }
+  else return null;
+  return { y: Math.max(0, Math.min(255, Math.round((0.299 * r + 0.587 * g + 0.114 * b - 24) * 1.1))), a };
+}
+function toGray(c) { if (typeof c !== 'string') return c; const l = colorLum(c); return !l ? c : (l.a < 1 ? `rgba(${l.y},${l.y},${l.y},${l.a})` : `rgb(${l.y},${l.y},${l.y})`); }
+function monoCtx(g) {
+  const proto = Object.getPrototypeOf(g);
+  for (const n of ['fillStyle', 'strokeStyle']) { const d = Object.getOwnPropertyDescriptor(proto, n); if (d) Object.defineProperty(g, n, { get() { return d.get.call(g); }, set(v) { d.set.call(g, g.keepColor ? v : toGray(v)); }, configurable: true }); }
+  for (const n of ['createLinearGradient', 'createRadialGradient']) { const f = g[n].bind(g); g[n] = (...a) => { const gr = f(...a), add = gr.addColorStop.bind(gr); gr.addColorStop = (o, c) => add(o, g.keepColor ? c : toGray(c)); return gr; }; }
+  return g;
+}
 function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 let _bt = { g: null, regs: null, hov: undefined };      // lets the mod panel reuse btn() on its own canvas
 function shade(c, a) {                                              // lighten (a > 0) or darken (a < 0) a #rrggbb colour
@@ -1430,8 +1461,7 @@ function btn(id, x, y, w, h, label, o = {}) {
   g.fillStyle = 'rgba(255,255,255,0.10)'; rr(g, x + 3, y + 3, w - 6, h * 0.42, Math.max(3, r - 3)); g.fill();       // top gloss
   g.strokeStyle = hov && en ? '#fff' : 'rgba(255,255,255,0.18)'; g.lineWidth = hov && en ? 4 : 1.5; rr(g, x, y, w, h, r); g.stroke();
   g.font = `bold ${o.size || 30}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillText(label, x + w / 2, y + h / 2 + 4, w - 10);
-  g.fillStyle = en ? (o.color || '#fff') : '#8d97bd'; g.fillText(label, x + w / 2, y + h / 2 + 2, w - 10);
+  const bl = colorLum(base); g.fillStyle = en ? (o.color || (bl && bl.y > 150 ? '#000' : '#fff')) : '#8d97bd'; g.fillText(label, x + w / 2, y + h / 2 + 2, w - 10);
   if (en) regs.push({ x, y, w, h, id });
 }
 const hexStr = n => '#' + n.toString(16).padStart(6, '0');
@@ -1441,6 +1471,9 @@ function oddsTable(t) {                                           // the spawn t
   return _oddsTbl[t.biome] || (_oddsTbl[t.biome] = makeSpawnTable(BIOMES[t.biome].luck, t.biome));
 }
 function brickIcon(g, t, x, y, w, h) {
+  const kc = g.keepColor; g.keepColor = true; brickIcon2(g, t, x, y, w, h); g.keepColor = kc;
+}
+function brickIcon2(g, t, x, y, w, h) {
   const gr = g.createLinearGradient(x, y, x + w, y + h); gr.addColorStop(0, t.c1); gr.addColorStop(1, t.c2); g.fillStyle = gr;
   const cx = x + w / 2, cy = y + h / 2, r = Math.min(w, h) / 2 - 5;
   g.beginPath();
@@ -1502,6 +1535,7 @@ function cosIcon(g, cat, id, x, y, w, h) {
 function drawCustom(g) {
   g.textBaseline = 'middle';
   [['hand', 'FUR'], ['fx', 'EFFECTS'], ['name', 'NAME']].forEach(([id, l], i) => btn('ct:' + id, 20 + i * 136, 134, 128, 44, l, { fill: Cz.target === id ? '#4d6bff' : '#2b3566', hover: '#7a90ff', size: 20, r: 10 }));
+  g.keepColor = true;                                              // the colour picker must show real colours
   g.fillStyle = hsv2hex(Cz.hsv.h, 1, 1); g.fillRect(20, 188, 400, 160);
   let gr = g.createLinearGradient(20, 0, 420, 0); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(20, 188, 400, 160);
   gr = g.createLinearGradient(0, 188, 0, 348); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, '#000000'); g.fillStyle = gr; g.fillRect(20, 188, 400, 160);
@@ -1512,9 +1546,9 @@ function drawCustom(g) {
   regions.push({ x: 20, y: 358, w: 400, h: 32, id: 'hue' });
   const cur = czColor(); g.fillStyle = cur; rr(g, 20, 400, 56, 40, 10); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; rr(g, 20, 400, 56, 40, 10); g.stroke();
   g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `bold 24px ${FONT}`; g.fillText(cur.toUpperCase(), 88, 421);
-  btn('cres', 300, 400, 120, 40, Cz.target === 'name' ? 'AUTO' : 'RESET', { fill: '#555d7e', hover: '#7a85b0', size: 20, r: 10 });
+  g.keepColor = false; btn('cres', 300, 400, 120, 40, Cz.target === 'name' ? 'AUTO' : 'RESET', { fill: '#555d7e', hover: '#7a85b0', size: 20, r: 10 }); g.keepColor = true;
   PRESET_COLORS.forEach((c, i) => { const x = 20 + (i % 12) * 33.5, y = 450 + Math.floor(i / 12) * 36, id = 'cp:' + i; g.fillStyle = c; rr(g, x, y, 30, 30, 6); g.fill(); if (hoverId === id) { g.strokeStyle = '#fff'; g.lineWidth = 3; rr(g, x, y, 30, 30, 6); g.stroke(); } regions.push({ x, y, w: 30, h: 30, id }); });
-  btn('name', 20, 532, 400, 46, 'NAME: ' + S.name + '  (change)', { fill: '#3b82f6', hover: '#6aa3ff', size: 22, r: 12 });
+  g.keepColor = false; btn('name', 20, 532, 400, 46, 'NAME: ' + S.name + '  (change)', { fill: '#3b82f6', hover: '#6aa3ff', size: 22, r: 12 });
   g.fillStyle = '#6f7fb8'; g.font = `17px ${FONT}`; g.textAlign = 'left'; g.fillText('Colours: your fur, hit effects and trails, and your name tag.', 22, 616);
   COS_CATS.forEach((c, i) => btn('cc:' + c, 440 + i * 141, 134, 136, 44, COS_LABEL[c], { fill: Cz.cat === c ? '#4d6bff' : '#2b3566', hover: '#7a90ff', size: 19, r: 10 }));
   COS[Cz.cat].forEach((it, i) => {
@@ -1529,7 +1563,7 @@ function drawCustom(g) {
 let _pbg = null;
 function panelBgCanvas() {                                           // the static backdrop is drawn once and reused
   if (_pbg) return _pbg;
-  _pbg = document.createElement('canvas'); _pbg.width = CW; _pbg.height = CH; const g = _pbg.getContext('2d');
+  _pbg = document.createElement('canvas'); _pbg.width = CW; _pbg.height = CH; const g = monoCtx(_pbg.getContext('2d'));
   const bg = g.createLinearGradient(0, 0, CW, CH); bg.addColorStop(0, '#1b2860'); bg.addColorStop(0.55, '#111a46'); bg.addColorStop(1, '#0a1031'); g.fillStyle = bg; g.fillRect(0, 0, CW, CH);
   let rg = g.createRadialGradient(900, 90, 10, 900, 90, 460); rg.addColorStop(0, 'rgba(122,107,255,0.30)'); rg.addColorStop(1, 'rgba(122,107,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, CW, CH);
   rg = g.createRadialGradient(80, 640, 10, 80, 640, 420); rg.addColorStop(0, 'rgba(77,208,225,0.20)'); rg.addColorStop(1, 'rgba(77,208,225,0)'); g.fillStyle = rg; g.fillRect(0, 0, CW, CH);
@@ -1543,15 +1577,16 @@ function drawPanel() {
   // header: tab bar + money badge
   g.fillStyle = 'rgba(4,7,22,0.55)'; g.fillRect(0, 0, CW, 74);
   const ac = g.createLinearGradient(0, 0, CW, 0); ac.addColorStop(0, '#4dd0e1'); ac.addColorStop(0.5, '#7a6bff'); ac.addColorStop(1, '#f06292'); g.fillStyle = ac; g.fillRect(0, 73, CW, 3);
-  const tabs = [['shop', 'SHOP'], ['bricks', 'BRICKS'], ['biomes', 'BIOMES'], ['custom', 'STYLE'], ['cam', 'CAMERA'], ['server', Net.mode === 'solo' ? 'SERVER' : `SRV ${Net.count()}/${NET.MAX}`]];
-  tabs.forEach(([id, label], i) => { const on = page === id || (page === 'keypad' && id === 'server') || (page === 'photo' && id === 'cam') || (page === 'name' && id === 'custom'); btn('tab:' + id, 12 + i * 118, 11, 112, 50, label, { fill: on ? '#5a6bff' : '#232b55', hover: '#7a90ff', size: 19, r: 12 }); });
+  const tabs = [['shop', 'SHOP'], ['bricks', 'BRICKS'], ['biomes', 'BIOMES'], ['custom', 'STYLE'], ['cam', 'CAMERA'], ['server', Net.mode === 'solo' ? 'SERVER' : `SRV ${Net.count()}/${NET.MAX}`], ['settings', 'SETTINGS']];
+  const TABW = [70, 92, 94, 80, 96, 96, 120]; let tabX = 12;
+  tabs.forEach(([id, label], i) => { const tw = TABW[i], tx = tabX; tabX += tw + 6; const on = page === id || (page === 'keypad' && id === 'server') || (page === 'photo' && id === 'cam') || (page === 'name' && id === 'custom'); btn('tab:' + id, tx, 11, tw, 50, label, { fill: on ? '#5a6bff' : '#232b55', hover: '#7a90ff', size: 18, r: 12 }); });
   { const txt = '$' + fmt(S.money); card(g, 728, 12, 284, 50, 25, { top: 'rgba(0,0,0,0.45)', bot: 'rgba(0,0,0,0.30)', line: 'rgba(255,213,79,0.45)' });
     g.fillStyle = '#ffc93c'; g.beginPath(); g.arc(756, 37, 16, 0, 7); g.fill(); g.fillStyle = '#b07a00'; g.font = `bold 22px ${FONT}`; g.textAlign = 'center'; g.fillText('$', 756, 38);
     g.textAlign = 'right'; g.fillStyle = '#7dffa0'; g.font = `bold ${txt.length > 10 ? 34 : 42}px ${FONT}`; g.fillText(txt, 998, 38, 220); }
   // status strip: biome, luck, timer, combo, music
   const B = BIOMES[curBiome];
   card(g, 14, 82, 996, 46, 14);
-  g.fillStyle = hexStr(B.sky); rr(g, 22, 88, 34, 34, 9); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2; rr(g, 22, 88, 34, 34, 9); g.stroke();
+  g.keepColor = true; g.fillStyle = hexStr(B.sky); g.keepColor = false; rr(g, 22, 88, 34, 34, 9); g.fill(); g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 2; rr(g, 22, 88, 34, 34, 9); g.stroke();
   g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `bold 24px ${FONT}`; g.fillText(B.name, 68, 96);
   g.fillStyle = '#ffd54f'; g.font = `20px ${FONT}`; g.fillText(`Luck x${B.luck.toFixed(2)}   next biome ${mmss(biomeLeft())}`, 236, 96);
   bar(g, 68, 111, 420, 8, 1 - biomeLeft() / BIOME_MS, hexStr(B.sky === 0x05030f ? 0x8f7aff : B.sky));
@@ -1559,8 +1594,6 @@ function drawPanel() {
     g.textAlign = 'left'; g.fillStyle = '#ff9f43'; g.font = `bold 22px ${FONT}`; g.fillText(`COMBO x${combo.n}  +${Math.round((comboMult(combo.n) - 1) * 100)}%`, 560, 94);
     bar(g, 560, 109, 190, 9, Math.max(0, 1 - combo.t / CFG.comboWindow), '#ff9f43');
   }
-  btn('fx', 770, 86, 106, 36, S.fxLow ? 'FX LOW' : 'FX HIGH', { fill: S.fxLow ? '#555d7e' : '#8a5cf0', hover: '#b08aff', size: 19, r: 10 });
-  btn('music', 884, 86, 116, 36, S.music ? 'MUSIC ON' : 'MUSIC OFF', { fill: S.music ? '#2a8f6a' : '#555d7e', hover: '#4fd1a5', size: 19, r: 10 });
 
   if (page === 'shop') {
     UPS.forEach((u, i) => {
@@ -1594,7 +1627,7 @@ function drawPanel() {
       const x = 16 + (i % 14) * 71, y = 174 + Math.floor(i / 14) * 50, id = 'cell:' + i, known = disc.has(i), hov = hoverId === id;
       g.fillStyle = known ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.35)'; rr(g, x, y, 67, 46, 8); g.fill();
       if (known) brickIcon(g, t, x, y, 67, 46); else { g.fillStyle = 'rgba(255,255,255,0.22)'; g.font = `bold 26px ${FONT}`; g.textAlign = 'center'; g.fillText('?', x + 33, y + 24); }
-      g.strokeStyle = hexStr(parseInt(TIERS[t.tier].col.slice(1), 16)); g.lineWidth = hov ? 5 : 2.5; rr(g, x, y, 67, 46, 8); g.stroke();
+      g.keepColor = true; g.strokeStyle = hexStr(parseInt(TIERS[t.tier].col.slice(1), 16)); g.keepColor = false; g.lineWidth = hov ? 5 : 2.5; rr(g, x, y, 67, 46, 8); g.stroke();
       if (t.biome !== undefined) { g.fillStyle = '#ffd54f'; g.beginPath(); g.arc(x + 60, y + 7, 5, 0, 7); g.fill(); }        // gold dot = biome exclusive
       regions.push({ x, y, w: 67, h: 46, id });
     });
@@ -1610,7 +1643,7 @@ function drawPanel() {
     BIOMES.forEach((b, i) => {
       const x = 14 + (i % 2) * 502, y = 138 + Math.floor(i / 2) * 88, now = i === curBiome;
       card(g, x, y, 492, 80, 16, now ? { top: 'rgba(125,255,160,0.22)', bot: 'rgba(125,255,160,0.08)', line: '#7dffa0', lw: 3 } : {});
-      g.fillStyle = hexStr(b.sky); rr(g, x + 12, y + 12, 56, 56, 12); g.fill(); g.fillStyle = hexStr(b.sea); rr(g, x + 12, y + 46, 56, 22, 8); g.fill();
+      g.keepColor = true; g.fillStyle = hexStr(b.sky); rr(g, x + 12, y + 12, 56, 56, 12); g.fill(); g.fillStyle = hexStr(b.sea); rr(g, x + 12, y + 46, 56, 22, 8); g.fill(); g.keepColor = false;
       g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `bold 29px ${FONT}`; g.fillText(b.name, x + 82, y + 28);
       g.fillStyle = '#ffd54f'; g.font = `22px ${FONT}`; g.fillText(`Luck x${b.luck.toFixed(2)}   ·   1 in ${fmtInt(biomeOdds(i))}`, x + 82, y + 58);
       if (now) { g.textAlign = 'right'; g.fillStyle = '#7dffa0'; g.font = `bold 22px ${FONT}`; g.fillText('NOW', x + 478, y + 28); }
@@ -1624,7 +1657,6 @@ function drawPanel() {
     g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `bold 30px ${FONT}`;
     if (Net.mode === 'solo') {
       g.fillText(`Multiplayer  (up to ${NET.MAX} players per server)`, 24, 156);
-      btn('mic', 760, 134, 240, 44, Voice.status.toUpperCase(), { fill: Voice.mic && !Voice.muted ? '#2a8f6a' : '#555d7e', hover: '#7a85b0', size: 20, r: 10 });
       if (Net.busy) {
         g.fillStyle = '#ffd54f'; g.font = `bold 30px ${FONT}`; g.fillText(Net.status || 'Connecting...', 24, 250);
         btn('net:cancel', 24, 300, 300, 70, 'Cancel', { fill: '#b8483f', hover: '#e8685d', size: 30 });
@@ -1640,7 +1672,6 @@ function drawPanel() {
       if (Net.kind === 'private') { g.fillStyle = '#b08aff'; g.font = `bold 24px ${FONT}`; g.textAlign = 'right'; g.fillText(`Share code ${Net.code}`, 1000, 152); }
       btn('sort:money', 24, 178, 230, 46, 'Sort: Money', { fill: Net.sort === 'money' ? '#4d6bff' : '#2b3566', hover: '#7a90ff', size: 22, r: 10 });
       btn('sort:disc', 264, 178, 280, 46, 'Sort: Discovered', { fill: Net.sort === 'disc' ? '#4d6bff' : '#2b3566', hover: '#7a90ff', size: 22, r: 10 });
-      btn('mic', 760, 178, 240, 46, Voice.status.toUpperCase(), { fill: Voice.mic && !Voice.muted ? '#2a8f6a' : '#555d7e', hover: '#7a85b0', size: 20, r: 10 });
       const rows = Net.board();
       rows.forEach((p, i) => {
         const y = 236 + i * 60;
@@ -1654,6 +1685,8 @@ function drawPanel() {
       btn('net:leave', 24, 548, 300, 64, 'Leave server', { fill: '#b8483f', hover: '#e8685d', size: 28 });
       g.textAlign = 'left'; g.fillStyle = '#ffd54f'; g.font = `20px ${FONT}`; g.fillText(Net.status || '', 346, 580);
     }
+  } else if (page === 'settings') {
+    drawSettings(g);
   } else if (page === 'cam') {
     drawCamPage(g);
   } else if (page === 'photo') {
@@ -1673,11 +1706,16 @@ function drawPanel() {
   ptex.needsUpdate = true; panelDirty = false; lastPanelDraw = performance.now();
 }
 
-// ---- the two physical menus ----
-const WRIST_S = 0.1;                                                          // 5 m x 3.125 m plane scaled to a 50 cm x 31 cm hand menu
-const wrist = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), panelMat); wrist.visible = false; scene.add(wrist);
-const wristFrame = new THREE.Mesh(new THREE.BoxGeometry(PW + 0.2, PH + 0.2, 0.08), new THREE.MeshBasicMaterial({ color: 0x1b2447 })); wristFrame.position.z = -0.06; wrist.add(wristFrame);
-function placeBoard() { placeChBoard(); placeClBoard(); }
+// ---- the menu: a standing board on the platform's left edge, left of the challenge board ----
+const MENU_S = 0.5;                                                           // the 5 m x 3.125 m plane is shown 2.5 m x 1.56 m
+const menuBoard = new THREE.Mesh(new THREE.PlaneGeometry(PW, PH), panelMat); scene.add(menuBoard);
+{
+  const dark = new THREE.MeshLambertMaterial({ color: 0x15161a });
+  const fr = new THREE.Mesh(new THREE.BoxGeometry(PW + 0.2, PH + 0.2, 0.08), dark); fr.position.z = -0.06; menuBoard.add(fr);
+  for (const sx of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.14, 8), dark); leg.position.set(sx * 2, -2.03, -0.12); menuBoard.add(leg); }
+}
+function placeMenuBoard() { const half = World.half; menuBoard.scale.set(MENU_S, MENU_S, MENU_S); menuBoard.position.set(-(half - 0.5), 1.3, 3.6); menuBoard.rotation.set(0, Math.PI / 2, 0); }
+function placeBoard() { placeMenuBoard(); placeChBoard(); placeClBoard(); }
 
 // ---- ray picking against a (possibly scaled, moved, rotated) menu mesh ----
 const _ph = { hit: false, id: null, x: 0, y: 0, z: 0, dist: 0, px: 0, py: 0 };
@@ -1716,7 +1754,7 @@ function buy(i) {
   sfx('buy'); save(); panelDirty = true;
   return true;
 }
-const Ui = { drag: null, side: null };
+const Ui = { drag: null, side: null, used: false };
 function activate(id, px, py) {
   if (!id) return;
   const [k, v, v2] = id.split(':');
@@ -1751,6 +1789,8 @@ function activate(id, px, py) {
   else if (k === 'buy') buy(+v);
   else if (k === 'sz') { const l = Math.floor(+v); if (l >= 0 && l <= S.lvl.growth) { S.size = l; applyGrowth(); Net.statT = 99; save(); sfx('click'); } else sfx('deny'); }
   else if (k === 'music') setMusicOn(!S.music);
+  else if (k === 'gfx') { const n = Math.floor(+v); if (n >= 0 && n <= 5) { S.gfx = n; applyGfx(); save(); sfx('click'); } }
+  else if (k === 'ui') { S.ui = !S.ui; save(); sfx('click'); }
   else if (k === 'sort') { Net.sort = v; }
   else if (k === 'net') {
     sfx('click');
@@ -1971,7 +2011,7 @@ function spawnBrick() {
 
 /* ===================== BRICK NAME LABELS ===================== */
 // The nearest bricks show their name and rarity floating above them (textures are cached per brick type, sprites are pooled).
-const LBL_N = 18, lblTex = new Map(), lblPool = [];
+const LBL_N = 24, lblTex = new Map(), lblPool = [];
 function lblTexFor(t) {
   let tx = lblTex.get(t.id); if (tx) return tx;
   const cv = document.createElement('canvas'); cv.width = 384; cv.height = 112; const g = cv.getContext('2d');
@@ -1987,11 +2027,50 @@ function updateLabels() {
   if (renderer.xr.isPresenting) for (const b of bricks) { if (b.fall || b.age < 0.35) continue; const dx = b.x - headWorld.x, dz = b.z - headWorld.z, d2 = dx * dx + dz * dz + (headWorld.y * headWorld.y) * 0.25; if (d2 < R2) _lc.push([d2, b]); }
   _lc.sort((a, c) => a[0] - c[0]);
   for (let i = 0; i < LBL_N; i++) {
-    const sp = lblPool[i], e = _lc[i]; if (!e) { sp.visible = false; continue; }
+    const sp = lblPool[i], e = i < gfx().lbl && S.ui ? _lc[i] : null; if (!e) { sp.visible = false; continue; }
     const b = e[1], d = Math.sqrt(e[0]), k = 0.5 * clamp(d / 2.6, 1, 3.4);
     sp.material.map = lblTexFor(b.type); sp.material.needsUpdate = true;
     sp.position.set(b.x, b.h + 0.3 * k + 0.1, b.z); sp.scale.set(k * 1.5, k * 0.44, 1); sp.visible = true;
   }
+}
+
+/* ===================== GRAPHICS LEVELS ===================== */
+// Real full-screen bloom needs a post-processing pass, which Quest WebXR cannot do. MAX fakes it: soft additive halos on rare bricks, a big sun glow,
+// brighter glowing surfaces and drifting sparkles. ULTRA HIGH and MAX also add soft contact shadows under the bricks.
+const HALO_N = 10, SHAD_N = 20, halos = [], shads = [], _hs = [];
+const haloTex = softTex('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)', 128);
+for (let i = 0; i < HALO_N; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, opacity: 0.55 })); sp.visible = false; scene.add(sp); halos.push(sp); }
+{ const sg = new THREE.CircleGeometry(1, 20), sm = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false });
+  for (let i = 0; i < SHAD_N; i++) { const m = new THREE.Mesh(sg, sm); m.rotation.x = -Math.PI / 2; m.visible = false; scene.add(m); shads.push(m); } }
+const sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, opacity: 0.45 })); sunGlow.renderOrder = -10; sunGlow.visible = false; scene.add(sunGlow);
+let moteT = 0;
+function applyGfx() {
+  const q = gfx();
+  try { renderer.xr.setFoveation(q.fov); renderer.xr.setFramebufferScaleFactor(q.scale); } catch (e) {}   // the scale only takes effect for the next VR session
+  scenerySet(curBiome); skySet(curBiome, true); panelDirty = true;
+  if (!q.bloom) { for (const h of halos) h.visible = false; sunGlow.visible = false; }
+  if (!q.shadow) for (const m of shads) m.visible = false;
+}
+function gfxUpdate(dt) {
+  const q = gfx(); if (!q.shadow && !q.bloom) return;
+  const near = [];
+  if (renderer.xr.isPresenting) {
+    for (const b of bricks) { if (b.fall || b.age < 0.35) continue; const dx = b.x - headWorld.x, dz = b.z - headWorld.z; near.push([dx * dx + dz * dz, b]); }
+    near.sort((a, c) => a[0] - c[0]);
+  }
+  if (q.shadow) for (let i = 0; i < SHAD_N; i++) { const m = shads[i], e = near[i]; if (!e) { m.visible = false; continue; } const b = e[1], r = Math.max(b.hw, b.hd) * 1.25; m.position.set(b.x, 0.012, b.z); m.scale.set(r, r, 1); m.visible = true; }
+  if (!q.bloom) return;
+  const t = performance.now() / 1000; _hs.length = 0;
+  for (const e of near) if (e[1].type.tier >= 3) { _hs.push(e[1]); if (_hs.length >= HALO_N) break; }
+  for (let i = 0; i < HALO_N; i++) {
+    const h = halos[i], b = _hs[i]; if (!b) { h.visible = false; continue; }
+    const tt = b.type, k = (tt.w + tt.d) * (1.1 + 0.15 * tt.tier) * (1 + 0.12 * Math.sin(t * 2.4 + tt.id));
+    if (h.userData.id !== tt.id) { h.userData.id = tt.id; h.material.color.set(TIERS[tt.tier].col); }
+    h.position.set(b.x, b.y + tt.h * 0.5, b.z); h.scale.set(k, k, 1); h.visible = true;
+  }
+  sunGlow.visible = true; sunGlow.position.copy(sunSprite.position); { const gs = sunSprite.scale.x * 3.4; sunGlow.scale.set(gs, gs, 1); } sunGlow.material.color.copy(sunSprite.material.color);
+  moteT -= dt;       // slow sparkles drifting around you
+  if (moteT <= 0 && renderer.xr.isPresenting) { moteT = 0.05 / Math.max(0.3, Fx.q); const a = Math.random() * 6.2832, d = 0.8 + Math.random() * 5; fxEmit(headWorld.x + Math.cos(a) * d, 0.2 + Math.random() * 3, headWorld.z + Math.sin(a) * d, 0, 0.12, 0, 2.2, 0.05, 0.0, [1, 0.95, 0.8], 0.8, 0, 0, 1); }
 }
 
 /* ============================ CHALLENGES ============================ */
@@ -2024,26 +2103,27 @@ function chOnPush(ev, nowMs) {
 // the challenge board: a world-space sign to the LEFT of the arena
 const CBW = 1024, CBH = 768;
 const ccv = document.createElement('canvas'); ccv.width = CBW; ccv.height = CBH;
-const cctx = ccv.getContext('2d');
+const cctx = monoCtx(ccv.getContext('2d'));
 const ctex = new THREE.CanvasTexture(ccv); ctex.colorSpace = THREE.SRGBColorSpace; ctex.anisotropy = 4;
 const chBoard = new THREE.Group();
 chBoard.add(new THREE.Mesh(new THREE.PlaneGeometry(4, 3), new THREE.MeshBasicMaterial({ map: ctex, fog: false })));
 {
-  const wood = new THREE.MeshLambertMaterial({ color: 0x3a2a1c });
+  const wood = new THREE.MeshLambertMaterial({ color: 0x15161a });
   const fr = new THREE.Mesh(new THREE.BoxGeometry(4.3, 3.3, 0.14), wood); fr.position.z = -0.09; chBoard.add(fr);
   for (const sx of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 8), wood); leg.position.set(sx * 1.6, -1.75, -0.12); chBoard.add(leg); }
 }
 scene.add(chBoard);
 function placeChBoard() {          // a small standing sign ON the platform, right at its left edge (no floating, no legs into the sea)
   const half = World.half, k = 0.65;
-  chBoard.scale.set(k, k, k); chBoard.position.set(-(half - 0.5), 1.3, 0.9); chBoard.rotation.set(0, Math.PI / 2, 0);     // faces the arena, perfectly straight
+  chBoard.scale.set(k, k, k); chBoard.position.set(-(half - 0.5), 1.3, 0.45); chBoard.rotation.set(0, Math.PI / 2, 0);     // faces the arena, perfectly straight
 }
 
 /* ============================ CHANGELOG BOARD ============================ */
 // Next to the challenge board. Every update: bump VERSION and add an entry at the TOP of CHANGELOG (newest first). Keep each line short.
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const CHANGELOG = [
-  { v: '2.1.0', date: '2026-12-15', notes: ['Handheld camera: take it out in the CAMERA tab', 'Live screen, photos, selfie mode, others see it', 'New menu design', 'Your ape is now the new model; face fixed', 'Pick any size you bought under Growth (max x2)', 'Brick labels no longer grow with you', 'You stand exactly on the floor; boards are straight', 'Removed the mod menu and hand skins'] },
+  { v: '2.2.0', date: '2026-12-15', notes: ['New SETTINGS tab: effects, music, mic, camera sharing', '6 graphics levels: Ultra Low to MAX (glow, shadows, sparkles)', 'Black and white menu and boards', 'The menu is now a board left of the challenge board', 'Menu cursor shows where you point', 'Smaller ape', 'Cleaner start screen'] },
+  { v: '2.1.0', short: 'Handheld camera, new menu design, new ape model, size picker' },
   { v: '2.0.0', short: 'Ape Collectors: new name, ape player, voice chat, biomes' },
   { v: '1.5.0', short: 'Growth upgrade (5 levels) and first-time tutorial' },
   { v: '1.4.0', short: 'Daily and weekly challenge board' },
@@ -2051,12 +2131,12 @@ const CHANGELOG = [
   { v: '1.2.0', short: 'Multiplayer: public and private servers' },
   { v: '1.0.0', short: 'First release: push bricks, 108 bricks, 10 biomes' },
 ];
-const clcv = document.createElement('canvas'); clcv.width = CBW; clcv.height = CBH; const clctx = clcv.getContext('2d');
+const clcv = document.createElement('canvas'); clcv.width = CBW; clcv.height = CBH; const clctx = monoCtx(clcv.getContext('2d'));
 const cltex = new THREE.CanvasTexture(clcv); cltex.colorSpace = THREE.SRGBColorSpace; cltex.anisotropy = 4;
 const clBoard = new THREE.Group();
 clBoard.add(new THREE.Mesh(new THREE.PlaneGeometry(4, 3), new THREE.MeshBasicMaterial({ map: cltex, fog: false })));
 {
-  const wood = new THREE.MeshLambertMaterial({ color: 0x3a2a1c });
+  const wood = new THREE.MeshLambertMaterial({ color: 0x15161a });
   const fr = new THREE.Mesh(new THREE.BoxGeometry(4.3, 3.3, 0.14), wood); fr.position.z = -0.09; clBoard.add(fr);
   for (const sx of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 8), wood); leg.position.set(sx * 1.6, -1.75, -0.12); clBoard.add(leg); }
 }
@@ -2077,7 +2157,7 @@ function drawChangelog() {
 }
 function placeClBoard() {          // the second sign on the platform's left edge, beside the challenge board
   const half = World.half, k = 0.65;
-  clBoard.scale.set(k, k, k); clBoard.position.set(-(half - 0.5), 1.3, -3.1); clBoard.rotation.set(0, Math.PI / 2, 0);
+  clBoard.scale.set(k, k, k); clBoard.position.set(-(half - 0.5), 1.3, -2.45); clBoard.rotation.set(0, Math.PI / 2, 0);
 }
 function hms(ms) { const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60; return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`; }
 function chRow(g, c, x, y, w, h, weekly) {
@@ -2121,8 +2201,8 @@ const vrG = () => (renderer.xr.isPresenting ? growthOf(sizeLv()) : 1);
 function applyGrowth() {
   const G = vrG(); setGS(G); rig.scale.set(G, G, G);
   pushers.left.r = pushers.right.r = 0.09 * G; pushers.left.gs = pushers.right.gs = G;
-  for (const d of laserDots) d.scale.set(G, G, G);
-  loco.reset(); wr.init = false; panelDirty = true;
+  for (const d of laserDots) d.scale.set(G, G, G);                  // (the cursor grows a little over a button, see vrFrame)
+  loco.reset(); panelDirty = true;
 }
 
 // your hands are the ape's hands (see updateLocalApe); only the controller grips need to be in the scene graph
@@ -2164,14 +2244,18 @@ function makeHat(id) {
   }
   return g;
 }
-// lasers (only shown while you point at the wrist menu)
-const laserMat = new THREE.MeshBasicMaterial({ color: 0x7fe9ff, transparent: true, opacity: 0.85, fog: false });
+// lasers (only shown while you point at the menu board)
+const laserMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
 const lasers = SIDES.map(() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 1, 6), laserMat); m.visible = false; scene.add(m); return m; });
-const laserDots = SIDES.map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, depthTest: false })); m.renderOrder = 998; m.visible = false; scene.add(m); return m; });
-const _up = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _f = new THREE.Vector3(), _wh = new THREE.Vector3();
+const laserDots = SIDES.map(() => {                                           // the cursor: a white ring with a black outline where the beam lands
+  const g = new THREE.Group(), part = (geo, c, ro) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: c, fog: false, depthTest: false, transparent: true })); m.renderOrder = ro; g.add(m); };
+  part(new THREE.RingGeometry(0.026, 0.036, 28), 0x000000, 997); part(new THREE.RingGeometry(0.017, 0.026, 28), 0xffffff, 998); part(new THREE.CircleGeometry(0.007, 14), 0xffffff, 998);
+  g.visible = false; scene.add(g); return g;
+});
+const _up = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _f = new THREE.Vector3();
 function setLaser(i, o, end) {
   const m = lasers[i]; _v1.copy(end).sub(o); const len = _v1.length(); if (len < 0.05) { m.visible = false; laserDots[i].visible = false; return; }
-  laserDots[i].visible = true; laserDots[i].position.copy(end);                        // a dot where the beam lands, so you know what you will click
+  laserDots[i].visible = true; laserDots[i].position.copy(end); laserDots[i].lookAt(headWorld);          // the cursor, turned towards you
   m.visible = true; m.position.copy(o).addScaledVector(_v1, 0.5); m.scale.set(1, len, 1); m.quaternion.setFromUnitVectors(_up, _v1.multiplyScalar(1 / len));
 }
 function haptic(side, strength, ms) {
@@ -2200,7 +2284,7 @@ renderer.xr.addEventListener('sessionend', () => {
   rig.position.set(0, 0, 0); loco.reset();
   pushers.left.active = pushers.right.active = false; pushers.left.valid = pushers.right.valid = false;   // no ghost hands left in the arena
   for (const l of lasers) l.visible = false; for (const d of laserDots) d.visible = false;
-  wrist.visible = false; wr.open = 0; wr.pinned = false; { const iv = document.getElementById('intro'); if (iv) iv.style.display = ''; }
+  { const iv = document.getElementById('intro'); if (iv) iv.style.display = ''; }
 });
 function onSelect(e) {
   audio(); startMusic();
@@ -2211,22 +2295,9 @@ function onSelect(e) {
   _v1.set(rig.position.x + p.x * G, rig.position.y + (p.y - calib.off) * G, rig.position.z + p.z * G);
   _v2.set(0, 0, -1).applyQuaternion(_q.set(o.x, o.y, o.z, o.w));
   if (tutMesh.visible) { const ht = panelRayHit(tutMesh, _v1, _v2, tutRegions, TUT_PW, TUT_PH, TUT_W, TUT_H); if (ht.hit) { if (ht.id) { tutActivate(ht.id); haptic(e.inputSource.handedness, 0.6, 40); } return; } }
-  const h = panelRayHit(wrist, _v1, _v2);
-  if (h.hit && h.id) { activate(h.id, h.px, h.py); Ui.side = e.inputSource.handedness; haptic(e.inputSource.handedness, 0.6, 40); }
+  const h = panelRayHit(menuBoard, _v1, _v2);
+  if (h.hit && h.id) { Ui.used = true; activate(h.id, h.px, h.py); Ui.side = e.inputSource.handedness; haptic(e.inputSource.handedness, 0.6, 40); }
   else if (!h.hit && Cam.on && e.inputSource.handedness === Cam.hand && Cam.g && Cam.g.visible) camPhoto();      // trigger of the camera hand = photo
-}
-
-// ---- the wrist menu: floats at your left hand, and only opens / closes when you press Y on the left controller ----
-const wr = { open: 0, shown: false, pinned: false, yPrev: false, xPrev: false, prev: new THREE.Vector3(), spd: 0, init: false };
-function updateWrist(dt, active) {
-  const G = vrG(); const want = !!(wr.pinned && active);
-  if (active) { const H = hands.left; _wh.set(rig.position.x + H.local.x, rig.position.y + H.local.y, rig.position.z + H.local.z); }
-  wr.shown = want;
-  wr.open += ((want ? 1 : 0) - wr.open) * (1 - Math.exp(-dt * 14));
-  if (wr.open > 0.04 && active) {
-    const s = WRIST_S * wr.open * G; wrist.scale.set(s, s, s);
-    wrist.position.set(_wh.x, _wh.y + 0.17 * G, _wh.z); wrist.lookAt(headWorld); wrist.visible = true;
-  } else { wrist.visible = false; if (!want) wr.open = Math.min(wr.open, 0.04); }
 }
 
 /* ---- automatic height calibration ----
@@ -2239,7 +2310,7 @@ const calib = { off: 0, ring: [], t: 0, set: false, lastRaw: 1.6 };
 function calibReset() { calib.ring.length = 0; calib.t = 0; calib.set = false; }
 function setCalibOffset(o) {
   calib.off = clamp(o, -2, 1.8); eye.position.y = -calib.off;
-  loco.reset(); wr.init = false; panelDirty = true;           // forget the old hand positions so the shift is not read as a swing
+  loco.reset(); panelDirty = true;           // forget the old hand positions so the shift is not read as a swing
 }
 function calibTarget() {
   const a = calib.ring.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * CALIB.PCT))] - CALIB.EYE;
@@ -2275,15 +2346,14 @@ function vrFrame(dt, frame) {
       const rp = frame.getPose(src.targetRaySpace, ref);
       if (rp) { const p = rp.transform.position, o = rp.transform.orientation; H.rayO.set(p.x * G, (p.y - calib.off) * G, p.z * G); H.q.set(o.x, o.y, o.z, o.w); H.rayD.set(0, 0, -1).applyQuaternion(H.q); H.rayOk = true; }
     }
-    if (side === 'left') { const b = src.gamepad && src.gamepad.buttons && src.gamepad.buttons[5]; const down = !!(b && b.pressed); if (down && !wr.yPrev) { wr.pinned = !wr.pinned; sfx('click'); } wr.yPrev = down; }
   }
   const wasTouch = [loco.touch[0], loco.touch[1]];
   loco.update(dt, rig.position, headLocal, [hands.left.tracked ? hands.left.local : null, hands.right.tracked ? hands.right.local : null], moveParams());
   headWorld.copy(headLocal).add(rig.position);
   if (loco.respawned) { popup('Splash!', 'Back to the platform', '#ffffff', rig.position.x, 1.8, rig.position.z - 2, 1); }
   for (let i = 0; i < 2; i++) if (loco.touch[i] && !wasTouch[i]) haptic(SIDES[i], 0.25, 25);
-  updateWrist(dt, hands.left.tracked); updateLocalApe(true);
-  // hands are the pushers; the controller ray is only used to point at the wrist menu (and the tutorial panel)
+  updateLocalApe(true);
+  // hands are the pushers; the controller ray is only used to point at the menu board (and the tutorial panel)
   let hover = null, tutHov = null;
   for (let i = 0; i < 2; i++) {
     const H = hands[SIDES[i]], P = pushers[SIDES[i]];
@@ -2298,9 +2368,9 @@ function vrFrame(dt, frame) {
       _v1.set(rig.position.x + H.rayO.x, rig.position.y + H.rayO.y, rig.position.z + H.rayO.z);
       const ht = tutMesh.visible ? panelRayHit(tutMesh, _v1, H.rayD, tutRegions, TUT_PW, TUT_PH, TUT_W, TUT_H) : null;
       if (ht && ht.hit) { _v2.set(ht.x, ht.y, ht.z); setLaser(i, _v1, _v2); if (ht.id) tutHov = ht.id; continue; }
-      const h = panelRayHit(wrist, _v1, H.rayD);
+      const h = panelRayHit(menuBoard, _v1, H.rayD);
       if (Ui.drag && Ui.side === SIDES[i] && h.hit) setPicker(Ui.drag, h.px, h.py);
-      if (h.hit) { _v2.set(h.x, h.y, h.z); setLaser(i, _v1, _v2); if (h.id) hover = h.id; } else { lasers[i].visible = false; laserDots[i].visible = false; }
+      if (h.hit) { _v2.set(h.x, h.y, h.z); setLaser(i, _v1, _v2); if (h.id) hover = h.id; const cs = vrG() * (h.id ? 1.35 : 1); laserDots[i].scale.set(cs, cs, cs); } else { lasers[i].visible = false; laserDots[i].visible = false; }
     } else { lasers[i].visible = false; laserDots[i].visible = false; }
   }
   setHover(hover); if (tutHov !== tutHover) { tutHover = tutHov; TUT.dirty = true; }
@@ -2525,7 +2595,7 @@ function makeTag(name, color) {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); sp.scale.set(0.55, 0.14, 1); return sp;
 }
-const APE = { ready: false, MS: 1.55, geo: {}, furTex: null, faceImg: null };   // MS = how much bigger than the model file the ape is drawn
+const APE = { ready: false, MS: 1.35, geo: {}, furTex: null, faceImg: null };   // MS = how much bigger than the model file the ape is drawn
 const _b64 = (s, T) => { const bin = atob(s), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new T(u8.buffer); };
 function apeInit() {
   for (const k in APE_DATA.geo) {
@@ -2683,15 +2753,15 @@ function camRender(rt) {
   Cam.cam.position.set(rig.position.x + H.local.x + _co.x, rig.position.y + H.local.y + _co.y, rig.position.z + H.local.z + _co.z);
   Cam.cam.quaternion.copy(H.q); if (Cam.selfie) Cam.cam.quaternion.multiply(_cflip);
   Cam.cam.near = 0.04 * G; Cam.cam.updateProjectionMatrix();
-  const keep = { w: wrist.visible, t: tutMesh.visible, c: Cam.g.visible, l: lasers.map(l => l.visible), d: laserDots.map(l => l.visible) };
-  wrist.visible = false; tutMesh.visible = false; Cam.g.visible = false; for (const l of lasers) l.visible = false; for (const d of laserDots) d.visible = false;
+  const keep = { t: tutMesh.visible, c: Cam.g.visible, l: lasers.map(l => l.visible), d: laserDots.map(l => l.visible) };
+  tutMesh.visible = false; Cam.g.visible = false; for (const l of lasers) l.visible = false; for (const d of laserDots) d.visible = false;
   const la = localApe ? { b: localApe.body.visible, h: localApe.head.visible, a: arm ? [arm.up.visible, arm.fo.visible, arm.ha.visible] : null } : null;
   if (la && Cam.selfie) { localApe.body.visible = true; localApe.head.visible = true; if (arm) arm.up.visible = arm.fo.visible = arm.ha.visible = false; }   // a selfie shows your whole ape
   const prev = renderer.getRenderTarget(), xrOn = renderer.xr.enabled;
   try { renderer.xr.enabled = false; renderer.setRenderTarget(rt); renderer.render(scene, Cam.cam); }
   finally {
     renderer.setRenderTarget(prev); renderer.xr.enabled = xrOn;
-    wrist.visible = keep.w; tutMesh.visible = keep.t; Cam.g.visible = keep.c; lasers.forEach((l, i) => { l.visible = keep.l[i]; }); laserDots.forEach((l, i) => { l.visible = keep.d[i]; });
+    tutMesh.visible = keep.t; Cam.g.visible = keep.c; lasers.forEach((l, i) => { l.visible = keep.l[i]; }); laserDots.forEach((l, i) => { l.visible = keep.d[i]; });
     if (la) { localApe.body.visible = la.b; localApe.head.visible = la.h; if (arm && la.a) { arm.up.visible = la.a[0]; arm.fo.visible = la.a[1]; arm.ha.visible = la.a[2]; } }
   }
 }
@@ -2739,6 +2809,27 @@ function updateRemoteCam(a, gs) {
   m.rec.visible = (performance.now() / 1000 % 1) < 0.65;
 }
 function camDispose(m) { if (!m) return; scene.remove(m.g); m.g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); }
+/* ---- the SETTINGS tab ---- */
+const GFX_INFO = ['Lowest resolution and a short view distance. No scenery or weather. For slow headsets.', 'Low resolution, short view distance, light weather and fewer particles.', 'A good balance for most headsets.', 'The normal look. Full scenery, weather and effects.', 'Sharper image, longer view distance, more particles and soft shadows under bricks.', 'Everything on: highest resolution, sharp edges, glow halos on rare bricks, sun glow, sparkles, shadows, long view distance, heavy weather. Needs a fast headset.'];
+function drawSettings(g) {
+  g.textBaseline = 'middle'; g.textAlign = 'left';
+  card(g, 14, 138, 996, 160, 18);
+  g.fillStyle = '#fff'; g.font = `bold 26px ${FONT}`; g.fillText('Options', 34, 158);
+  const mic = Voice.mic && !Voice.muted;
+  btn('fx', 28, 176, 232, 52, S.fxLow ? 'EFFECTS: LOW' : 'EFFECTS: HIGH', { fill: S.fxLow ? '#555d7e' : '#8a5cf0', hover: '#b08aff', size: 20, r: 12 });
+  btn('music', 270, 176, 232, 52, S.music ? 'MUSIC: ON' : 'MUSIC: OFF', { fill: S.music ? '#2a8f6a' : '#555d7e', hover: '#4fd1a5', size: 20, r: 12 });
+  btn('mic', 512, 176, 232, 52, Voice.status.toUpperCase(), { fill: mic ? '#2a8f6a' : '#555d7e', hover: '#7a85b0', size: 20, r: 12 });
+  btn('cam:share', 754, 176, 246, 52, Cam.share ? 'OTHERS SEE CAMERA: ON' : 'OTHERS SEE CAMERA: OFF', { fill: Cam.share ? '#2a8f6a' : '#555d7e', hover: Cam.share ? '#4fd1a5' : '#7a85b0', size: 17, r: 12 });
+  btn('ui', 28, 238, 472, 50, S.ui ? 'BRICK NAMES AND $ POPUPS: ON' : 'BRICK NAMES AND $ POPUPS: OFF', { fill: S.ui ? '#2a8f6a' : '#555d7e', hover: S.ui ? '#4fd1a5' : '#7a85b0', size: 19, r: 12 });
+  card(g, 14, 308, 996, 236, 18);
+  g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `bold 26px ${FONT}`; g.fillText('Graphics', 34, 330);
+  GFX_NAMES.forEach((n, i) => btn('gfx:' + i, 28 + i * 162, 350, 156, 56, n, { fill: S.gfx === i ? '#5a6bff' : '#2b3566', hover: '#7a90ff', size: n.length > 8 ? 19 : 22, r: 12 }));
+  g.textAlign = 'left'; g.fillStyle = '#c8d3ff'; g.font = `21px ${FONT}`; tutWrap(g, GFX_INFO[S.gfx], 950).forEach((l, i) => g.fillText(l, 34, 436 + i * 27));
+  g.fillStyle = '#ffd54f'; g.font = `19px ${FONT}`; g.fillText('Resolution changes apply the next time you enter VR.', 34, 518);
+  g.fillStyle = '#6f7fb8'; g.font = `17px ${FONT}`;
+  g.fillText(`Ape Collectors v${VERSION}`, 24, 586);
+  g.fillText('Ape model "Monkeys place asset" by itz.ya.man.radiell (Sketchfab), licensed CC BY 4.0.', 24, 612, 976);
+}
 /* ---- the CAMERA tab and the photo viewer ---- */
 function drawCamPage(g) {
   g.textBaseline = 'middle'; g.textAlign = 'left';
@@ -2749,7 +2840,6 @@ function drawCamPage(g) {
   btn('cam:shot', 34, 314, 444, 64, 'TAKE PHOTO', { fill: '#3b82f6', hover: '#6aa3ff', size: 28, enabled: Cam.on });
   btn('cam:mode', 34, 394, 216, 54, Cam.selfie ? 'SELFIE MODE' : 'WORLD MODE', { fill: Cam.selfie ? '#f06292' : '#2b3566', hover: Cam.selfie ? '#ff8fb5' : '#7a90ff', size: 21, r: 12 });
   btn('cam:hand', 262, 394, 216, 54, 'HAND: ' + (Cam.hand === 'left' ? 'LEFT' : 'RIGHT'), { fill: '#2b3566', hover: '#7a90ff', size: 21, r: 12 });
-  btn('cam:share', 34, 464, 444, 54, Cam.share ? 'OTHERS SEE IT: ON' : 'OTHERS SEE IT: OFF', { fill: Cam.share ? '#2a8f6a' : '#555d7e', hover: Cam.share ? '#4fd1a5' : '#7a85b0', size: 21, r: 12 });
   g.textAlign = 'left'; g.fillStyle = '#6f7fb8'; g.font = `17px ${FONT}`; g.fillText('Selfie mode turns the lens towards you. The small screen is live.', 36, 548, 440);
   g.fillText('Photos are kept on this headset (the last ' + PHOTO_MAX + ').', 36, 574, 440);
   g.fillStyle = '#fff'; g.font = `bold 26px ${FONT}`; g.fillText(`Photos  ${Photos.length} / ${PHOTO_MAX}`, 516, 158);
@@ -2808,7 +2898,7 @@ function netTick(dt) {
 // follows when you turn; on the desktop it is a strip at the bottom of the screen. Steps move on by themselves when you do the thing.
 const TUT_W = 1024, TUT_H = 512, TUT_PW = 3.2, TUT_PH = 1.6;
 const tcv = document.createElement('canvas'); tcv.width = TUT_W; tcv.height = TUT_H;
-const tctx = tcv.getContext('2d');
+const tctx = monoCtx(tcv.getContext('2d'));
 const ttex = new THREE.CanvasTexture(tcv); ttex.colorSpace = THREE.SRGBColorSpace;
 const tutMesh = new THREE.Mesh(new THREE.PlaneGeometry(TUT_PW, TUT_PH), new THREE.MeshBasicMaterial({ map: ttex, transparent: true, fog: false, depthTest: false }));
 tutMesh.renderOrder = 998; tutMesh.visible = false; scene.add(tutMesh);
@@ -2818,7 +2908,7 @@ const lvSum = () => { let n = 0; for (const k in S.lvl) n += S.lvl[k]; return n;
 const TUT_STEPS = [
   { id: 'welcome', title: 'Welcome to Ape Collectors!', next: 'START', lines: () => ['Knock bricks off the edge of the platform to earn money.', 'Move like in Gorilla Tag: push the floor with your hands to walk, and swing your arms to jump.', 'Your height is set up automatically.'] },
   { id: 'push', title: 'Push bricks off', skip: 'SKIP STEP', lines: () => ['Swing your hands THROUGH a brick to knock it off the edge and watch it fall.', 'Each brick you push off pays money. Push several in a row for a combo bonus.'], enter: () => { TUT.base = { pushed: S.pushed }; }, done: () => S.pushed > TUT.base.pushed },
-  { id: 'menu', title: 'Open your menu', skip: 'SKIP STEP', lines: () => ['Press Y on your LEFT controller to open or close the menu.', 'Point a controller at it and pull the trigger to click.'], done: () => wr.open > 0.9 },
+  { id: 'menu', title: 'Open your menu', skip: 'SKIP STEP', lines: () => ['The menu is the board on the left edge of the platform.', 'Point a controller at it and pull the trigger to click.'], done: () => Ui.used },
   { id: 'buy', title: 'Buy upgrades', skip: 'SKIP STEP', lines: () => ['On the SHOP tab, press a green price button to buy an upgrade.', 'Expand Map, Spawn Speed, Money Multiplier, Speed, Spawn Limit and Growth (become a giant!).', TUT.gift > 0 ? `You got $${fmtInt(TUT.gift)} to get started.` : 'Upgrades get pricier as you level them.'],
     enter: () => { const c = Math.min(...UPS.filter(u => S.lvl[u.key] < u.max).map(u => u.cost(S.lvl[u.key]))); TUT.gift = c <= 100000 ? Math.max(0, Math.ceil(c - S.money)) : 0; S.money += TUT.gift; TUT.base = { lv: lvSum() }; panelDirty = true; }, done: () => lvSum() > TUT.base.lv },
   { id: 'index', title: 'The Brick Index', next: 'NEXT', lines: () => [`The BRICKS tab is your collection: ${BRICKS.length} bricks in all.`, 'Push a brick off for the first time to discover it. A "?" means you have not found it yet.', 'A gold dot marks a brick that only spawns in one biome.'] },
@@ -2958,11 +3048,11 @@ function gameFrame(dt) {
       }
     }
   }
-  updateLabels();
+  updateLabels(); gfxUpdate(dt);
   // particles, pulsing glow materials, cosmetics
   Fx.q = fxQuality(); fxUpdate(dt);
   const tNow = performance.now() / 1000;
-  for (const gm of glowMats) gm.m.emissiveIntensity = gm.base * (0.8 + 0.25 * Math.sin(tNow * 2 + gm.ph));
+  for (const gm of glowMats) gm.m.emissiveIntensity = gm.base * (gfx().bloom ? 1.6 : 1) * (0.8 + 0.25 * Math.sin(tNow * 2 + gm.ph));
   // challenges: roll over at midnight, keep the board fresh
   chCheckT += dt; if (chCheckT > 1) { chCheckT = 0; rollChallenges(); chDirty = true; }
   if (chDirty && performance.now() - chLastDraw > 250) drawChBoard();
@@ -2982,7 +3072,7 @@ let lastT = performance.now(), saveT = 0;
 renderer.setAnimationLoop((time, frame) => {
   const now = performance.now(); let dt = (now - lastT) / 1000; lastT = now;
   if (!(dt > 0)) dt = 1 / 72; dt = Math.min(dt, 0.05);
-  if (renderer.xr.isPresenting && frame) vrFrame(dt, frame); else if (!renderer.xr.isPresenting) { idleFrame(dt); wrist.visible = false; }
+  if (renderer.xr.isPresenting && frame) vrFrame(dt, frame); else if (!renderer.xr.isPresenting) idleFrame(dt);
   gameFrame(dt); netTick(dt); updateAvatars(dt); updateBanner(dt);
   saveT += dt; if (saveT > 5) { saveT = 0; save(); }
   camFrame(dt);
@@ -3077,10 +3167,9 @@ function drawKbText(g, x, y, w) {
 /* ================================ START ================================ */
 apeInit();
 setBiome(0, false, true);        // builds the platform in the Plains biome
-initChallenges(); placeBoard(); czSync(); drawChBoard(); drawChangelog(); applyGrowth(); drawPanel();
+initChallenges(); placeBoard(); czSync(); drawChBoard(); drawChangelog(); applyGrowth(); applyGfx(); drawPanel();
 if (!S.tutDone) startTutorial(false);
 for (let i = 0; i < 8; i++) spawnBrick();
-{ const v = document.getElementById('ver'); if (v) v.textContent = 'version ' + VERSION; }
 </script>
 </body>
 </html>
