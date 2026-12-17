@@ -115,29 +115,51 @@ function sweepSphereBox(s, r, d, out) {
   return true;
 }
 
-// Port of CollisionsSphereCast: final position is hit point + normal * radius
-function collCast(start, sphereRadius, move, precision, outFinal, outHit) {
-  if (move.lengthSq() < 1e-14) return false;
-  if (!sweepSphereBox(start, sphereRadius * precision, move, outHit)) return false;
-  outFinal.copy(outHit.point).addScaledVector(outHit.normal, sphereRadius);
-  return true;
+// Physics.SphereCast / Physics.Raycast (r = 0) against the platform: hit.dist = distance along move, maxDist may be longer than move.
+const _cd = new V();
+function unityCast(s, r, move, maxDist, hit) {
+  const len = move.length(); if (len < 1e-9) return false;
+  _cd.copy(move).multiplyScalar(maxDist / len);
+  if (!sweepSphereBox(s, r, _cd, hit)) return false;
+  hit.dist = hit.t * maxDist; return true;
 }
-
-const mkHit = () => ({ t: 0, normal: new V(), point: new V() });
-const _h1 = mkHit(), _h2 = mkHit(), _h3 = mkHit();
-const _e1 = new V(), _e2 = new V(), _e3 = new V(), _mid = new V(), _t1 = new V(), _t2 = new V();
+const mkHit = () => ({ t: 0, dist: 0, normal: new V(), point: new V() });
+const cpHit = (a, b) => { a.t = b.t; a.dist = b.dist; a.normal.copy(b.normal); a.point.copy(b.point); };
+const _h1 = mkHit(), _h2 = mkHit(), _h3 = mkHit(), _ih = mkHit();
+const _e1 = new V(), _e2 = new V(), _e3 = new V(), _mid = new V(), _t1 = new V(), _t2 = new V(), _fd = new V();
+// Port of CollisionsSphereCast (Another Axiom GorillaLocomotion, MIT): sphere cast, push out by the radius, then two safety checks against clipping.
+function collCast(start, r, move, p, outFinal, outHit) {
+  const len = move.length();
+  if (unityCast(start, r * p, move, len + r * (1 - p), outHit)) {
+    outFinal.copy(outHit.point).addScaledVector(outHit.normal, r);
+    _fd.copy(outFinal).sub(start);
+    const fl = _fd.length();
+    if (unityCast(start, r * p * p, _fd, fl + r * (1 - p * p), _ih)) {
+      outFinal.copy(start).addScaledVector(_fd.multiplyScalar(1 / fl), Math.max(0, outHit.dist - r * (1 - p * p)));
+      cpHit(outHit, _ih);
+    } else if (unityCast(start, 0, _fd, fl + r * p * p * 0.999, _ih)) { outFinal.copy(start); cpHit(outHit, _ih); }
+    return true;
+  }
+  if (unityCast(start, 0, move, len + r * p * 0.999, outHit)) { outFinal.copy(start); return true; }   // anti-clipping ray
+  return false;
+}
 // Port of IterativeCollisionSphereCast: cast, slide a bit along the surface, cast again.
 function iterCast(start, r, move, outEnd, single) {
-  if (!collCast(start, r * PREC, move, PREC, _e1, _h1)) return false;
-  const slip = single ? SINGLE_SLIP : SLIDE;
-  _t1.copy(start).add(move).sub(_e1);
-  _t1.addScaledVector(_h1.normal, -_t1.dot(_h1.normal)).multiplyScalar(slip);
-  if (collCast(_e1, r, _t1, PREC * PREC, _e2, _h2)) { outEnd.copy(_e2); return true; }
-  _mid.copy(_e1).add(_t1);
-  _t2.copy(start).add(move).sub(_mid);
-  if (collCast(_mid, r, _t2, PREC * PREC * PREC, _e3, _h3)) { outEnd.copy(_e3); return true; }
-  outEnd.copy(_mid);
-  return true;
+  if (collCast(start, r * PREC, move, PREC, _e1, _h1)) {
+    const slip = single ? SINGLE_SLIP : SLIDE;
+    _t1.copy(start).add(move).sub(_e1);
+    _t1.addScaledVector(_h1.normal, -_t1.dot(_h1.normal)).multiplyScalar(slip);
+    if (collCast(_e1, r, _t1, PREC * PREC, _e2, _h2)) { outEnd.copy(_e2); return true; }
+    _mid.copy(_e1).add(_t1);
+    _t2.copy(start).add(move).sub(_mid);
+    if (collCast(_mid, r, _t2, PREC * PREC * PREC, _e3, _h3)) { outEnd.copy(_e3); return true; }
+    outEnd.copy(_e1);                                // the slide got round a corner: back off, skip the slide
+    return true;
+  }
+  // sanity check: a smaller cast, for when the hand was already touching the surface
+  _t1.copy(move).normalize().multiplyScalar(move.length() + r * PREC * 0.34);
+  if (collCast(start, r * PREC * 0.66, _t1, PREC * 0.66, _e1, _h1)) { outEnd.copy(start); return true; }
+  return false;
 }
 const _hRay = mkHit(), _rd = new V();
 function blockedCast(start, r, move) {          // plain sphere/ray test, used for head + unstick checks
@@ -146,7 +168,7 @@ function blockedCast(start, r, move) {          // plain sphere/ray test, used f
 }
 
 /* ------------------------------ LOCOMOTION ------------------------------ */
-// A direct port of the open-source "GorillaLocomotion" Player script (Another Axiom):
+// A direct port of the open-source "GorillaLocomotion" Player script (github.com/Another-Axiom/GorillaLocomotion, MIT License, copyright Another Axiom):
 //  - each hand is a small sphere that is cast from its last position towards the tracked hand
 //  - when a hand touches a surface it "sticks": your BODY moves by the opposite of how far the hand tried to move
 //  - the body velocity of the last 3 frames is averaged, and on contact it is set (x jumpMultiplier, capped at maxJumpSpeed)
@@ -212,7 +234,7 @@ class Locomotion {
     // ---- the head must not go through the world ----
     _dv.copy(headW).add(_rbm).sub(this.lastHead);
     if (_dv.lengthSq() > 0 && iterCast(this.lastHead, HEAD_R * GS, _dv, _fin, false)) {
-      _rbm.copy(_fin).sub(headW);
+      _rbm.copy(_fin).sub(this.lastHead);          // (sic) the official script does exactly this
       _dir.copy(headW).sub(this.lastHead).add(_rbm);
       const len = _dir.length();
       if (len > 1e-9 && blockedCast(this.lastHead, 0, _rd.copy(_dir).multiplyScalar((len + HEAD_R * GS * PREC * 0.999) / len)))
@@ -1005,8 +1027,7 @@ scene.background = new THREE.Color(BIOMES[0].sky);
 scene.fog = new THREE.Fog(BIOMES[0].fog, 35, 150);
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.05, 700);
 const rig = new THREE.Group();            // the "Player" object: rig.position is moved by the locomotion
-const eye = new THREE.Group();            // sits a little BELOW the rig when your real standing height is lowered (see "height calibration")
-eye.add(camera); rig.add(eye); scene.add(rig);
+rig.add(camera); scene.add(rig);
 
 const hemi = new THREE.HemisphereLight(BIOMES[0].hemiS, BIOMES[0].hemiG, 1.0); scene.add(hemi);
 const sun = new THREE.DirectionalLight(BIOMES[0].sun, BIOMES[0].sunI); sun.position.set(6, 12, 4); scene.add(sun);
@@ -1085,6 +1106,7 @@ function floorTex(i) {
   if (FLOOR_IMG[b.id] && typeof Image !== 'undefined') {       // swap in the photo as soon as it has decoded (the procedural texture shows until then)
     const im = new Image(); im.onload = () => { out.map.image = im; out.map.wrapS = out.map.wrapT = THREE.RepeatWrapping; out.map.needsUpdate = true; }; im.src = FLOOR_IMG[b.id];
   }
+  out.map.wrapS = out.map.wrapT = THREE.RepeatWrapping; if (out.emap) out.emap.wrapS = out.emap.wrapT = THREE.RepeatWrapping;       // islands repeat the pattern
   return (floorTexCache[b.id] = out);
 }
 
@@ -1188,14 +1210,28 @@ const SCN = {     // [islet top colour, islet rock colour, nearby props, far bac
   galaxy:  [0x1b1240, 0x0e0826, [planet, asteroid, asteroid, crystalC([0xaa66ff, 0xff66cc])], [planet, planet]],
 };
 const sceneryGroups = {};
+// Islands wear the biome's floor texture. UVs are baked in metres, so the pattern is the same size as on the platform floor.
+function isleGeo(src, sx, sy, sz) {
+  const g = src.clone(), p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, cnt = p.count | 0;
+  for (let i = 0; i < cnt; i++) {
+    if (Math.abs(n.getY(i)) > 0.9) uv.setXY(i, p.getX(i) * sx, p.getZ(i) * sz);          // flat top / bottom: top-down metres
+    else uv.setXY(i, uv.getX(i) * Math.PI * (sx + sz), uv.getY(i) * sy);                    // sides: round the rim (metres) x up the side (metres)
+  }
+  uv.needsUpdate = true; return g;
+}
+function isleMat(bi, tint) {
+  const ft = floorTex(bi), b = BIOMES[bi], m = new THREE.MeshLambertMaterial({ map: ft.map, color: tint, flatShading: true });
+  if (ft.emap) { m.emissiveMap = ft.emap; m.emissive.set(ft.emi ? 0xffffff : b.glowCol); m.emissiveIntensity = b.glow * 0.8; }
+  return m;
+}
 const SCN_R0 = CFG.mapSizes[CFG.mapSizes.length - 1] / 2 + 8;
 function buildScenery(id) {
-  const [top, rockC, near, far] = SCN[id], r = mulberry32(1234 + id.length * 77 + id.charCodeAt(0)), grp = new THREE.Group(), bobs = [];
+  const [, , near, far] = SCN[id], bi = BIOMES.findIndex(b => b.id === id), mTop = isleMat(bi, 0xffffff), mRock = isleMat(bi, 0x9a9a9a), r = mulberry32(1234 + id.length * 77 + id.charCodeAt(0)), grp = new THREE.Group(), bobs = [];
   const N = 20;
   for (let i = 0; i < N; i++) {
     const a = (i / N) * 6.2832 + (r() - 0.5) * 0.25, d = SCN_R0 + r() * 36, y = -2 + r() * 8 - (d - SCN_R0) * 0.08, rad = 3 + r() * 3.2;
     const isl = new THREE.Group(); isl.position.set(Math.cos(a) * d, y, Math.sin(a) * d);
-    P(isl, SG.cyl, lam(top), 0, -0.5, 0, rad, 0.5, rad); P(isl, SG.cyl, lam(rockC), 0, -2.0, 0, rad * 0.82, 1.5, rad * 0.82); P(isl, SG.cone, lam(rockC), 0, -2.0, 0, rad * 0.8, -3.4, rad * 0.8);
+    P(isl, isleGeo(SG.cyl, rad, 0.5, rad), mTop, 0, -0.5, 0, rad, 0.5, rad); P(isl, isleGeo(SG.cyl, rad * 0.82, 1.5, rad * 0.82), mRock, 0, -2.0, 0, rad * 0.82, 1.5, rad * 0.82); P(isl, isleGeo(SG.cone, rad * 0.8, 3.4, rad * 0.8), mRock, 0, -2.0, 0, rad * 0.8, -3.4, rad * 0.8);
     const cnt = 1 + Math.floor(r() * 2.4);
     for (let k = 0; k < cnt; k++) { const pr = pick(near, r)(r), q = r() * 6.28, rr0 = r() * rad * 0.55; pr.position.set(Math.cos(q) * rr0, 0, Math.sin(q) * rr0); pr.rotation.y = r() * 6.28; isl.add(pr); if (pr.userData.spin) isl.userData.spin = pr.userData.spin; }
     isl.userData.by = y; isl.userData.ph = r() * 6.28; isl.userData.amp = 0.25 + r() * 0.45; grp.add(isl); bobs.push(isl);
@@ -2151,7 +2187,7 @@ function placeChBoard() {          // a small standing sign ON the platform, rig
 // Next to the challenge board. Every update: bump VERSION and add an entry at the TOP of CHANGELOG (newest first). Keep each line short.
 const VERSION = '2.2.0';
 const CHANGELOG = [
-  { v: '2.2.0', date: '2026-12-15', notes: ['New SETTINGS tab: effects, music, mic, camera sharing', '6 graphics levels: Ultra Low to MAX (glow, shadows, sparkles)', 'Black and white menu and boards', 'The menu is now a board left of the challenge board', 'Tap the menu with a controller tip to click (no trigger)', 'Menu cursor shows where you tap', 'Lower height calibration: hands reach the floor with less bending', 'Smaller ape', 'New floor textures for all 10 biomes', 'Cleaner start screen'] },
+  { v: '2.2.0', date: '2026-12-15', notes: ['New SETTINGS tab: effects, music, mic, camera sharing', '6 graphics levels: Ultra Low to MAX (glow, shadows, sparkles)', 'Black and white menu and boards', 'The menu is now a board left of the challenge board', 'Tap the menu with a controller tip to click (no trigger)', 'Menu cursor shows where you tap', 'Movement now uses the official Gorilla Tag locomotion script (Another Axiom, MIT); height calibration removed', 'Smaller ape', 'New floor textures for all 10 biomes', 'Cleaner start screen'] },
   { v: '2.1.0', short: 'Handheld camera, new menu design, new ape model, size picker' },
   { v: '2.0.0', short: 'Ape Collectors: new name, ape player, voice chat, biomes' },
   { v: '1.5.0', short: 'Growth upgrade (5 levels) and first-time tutorial' },
@@ -2235,7 +2271,7 @@ function applyGrowth() {
 }
 
 // your hands are the ape's hands (see updateLocalApe); only the controller grips need to be in the scene graph
-for (let i = 0; i < 2; i++) eye.add(renderer.xr.getControllerGrip(i));
+for (let i = 0; i < 2; i++) rig.add(renderer.xr.getControllerGrip(i));
 
 /* ---- cosmetics: hit effects, trails (yours) and headwear (seen by other players) ---- */
 const DEF_FX = '#ffd54f';                                      // the effect colour until you pick your own
@@ -2300,15 +2336,14 @@ const hapticBoth = tier => { hapticPlay('left', tier); hapticPlay('right', tier)
 function spawnPoint() { return Math.min(3, World.half - 1); }
 renderer.xr.addEventListener('sessionstart', () => {
   audio(); startMusic(); voiceStart();
-  calibReset(); { const iv = document.getElementById('intro'); if (iv) iv.style.display = 'none'; }
-  try { const rs = renderer.xr.getReferenceSpace(); if (rs && rs.addEventListener) rs.addEventListener('reset', () => calibReset()); } catch (e) {}   // you re-set your boundary: measure again
+  { const iv = document.getElementById('intro'); if (iv) iv.style.display = 'none'; }
   rig.position.set(0, 0, spawnPoint()); loco.reset();
   const session = renderer.xr.getSession();
   session.addEventListener('selectstart', onSelect);
   applyGrowth(); tutModeChanged();
 });
 renderer.xr.addEventListener('sessionend', () => {
-  calib.off = 0; eye.position.y = 0; applyGrowth(); tutModeChanged(); camDespawn(true);
+  applyGrowth(); tutModeChanged(); camDespawn(true);
   rig.position.set(0, 0, 0); loco.reset();
   pushers.left.active = pushers.right.active = false; pushers.left.valid = pushers.right.valid = false;   // no ghost hands left in the arena
   for (const l of lasers) l.visible = false; for (const d of laserDots) d.visible = false;
@@ -2348,32 +2383,6 @@ function tapClick(i, r) {
   haptic(SIDES[i], 0.6, 40);
 }
 
-/* ---- automatic height calibration ----
-   Gorilla-style movement needs your hands to reach the floor, so your VIRTUAL eyes are always kept at CALIB.EYE above the virtual floor, no
-   matter how your Quest floor level / boundary is set (even if it is set wrongly, or the headset reports heights from your head). The game watches
-   your real head height, takes the height you usually hold your head at (a high percentile over the last few seconds, so ducking does not
-   count) and shifts the whole view by the difference: instantly once at the start, then gently if it drifts. There is nothing to press. */
-const CALIB = { EYE: 0.78, WIN: 600, PCT: 0.8, MIN_N: 40, CHECK: 0.4, RATE_UP: 0.5, RATE_DOWN: 0.08 };
-const calib = { off: 0, ring: [], t: 0, set: false, lastRaw: 1.6 };
-function calibReset() { calib.ring.length = 0; calib.t = 0; calib.set = false; }
-function setCalibOffset(o) {
-  calib.off = clamp(o, -2, 1.8); eye.position.y = -calib.off;
-  loco.reset(); panelDirty = true;           // forget the old hand positions so the shift is not read as a swing
-}
-function calibTarget() {
-  const a = calib.ring.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * CALIB.PCT))] - CALIB.EYE;
-}
-function calibTick(dt, rawY) {
-  calib.lastRaw = rawY;
-  if (rawY > -1.5 && rawY < 2.6) { calib.ring.push(rawY); if (calib.ring.length > CALIB.WIN) calib.ring.shift(); }
-  if (calib.ring.length < CALIB.MIN_N) return;
-  if (!calib.set) { calib.set = true; setCalibOffset(calibTarget()); return; }          // first measurement: snap straight to the right height
-  calib.t += dt; if (calib.t < CALIB.CHECK) return; calib.t = 0;
-  const want = calibTarget(), d = want - calib.off;
-  if (Math.abs(d) < 0.04) return;
-  const step = d > 0 ? Math.min(d, CALIB.RATE_UP * CALIB.CHECK) : Math.max(d, -CALIB.RATE_DOWN * CALIB.CHECK);
-  calib.off += step; eye.position.y = -calib.off;
-}
 const _fw = new THREE.Vector3();
 let poseT = 0;
 function vrFrame(dt, frame) {
@@ -2381,18 +2390,17 @@ function vrFrame(dt, frame) {
   if (!ref || !session) return;
   const vp = frame.getViewerPose(ref); if (!vp) return;
   const hp = vp.transform.position, ho = vp.transform.orientation;
-  calibTick(dt, hp.y);
   const G = vrG();
-  headLocal.set(hp.x * G, (hp.y - calib.off) * G, hp.z * G);
+  headLocal.set(hp.x * G, hp.y * G, hp.z * G);
   if (ho) headQuat.set(ho.x, ho.y, ho.z, ho.w);
   for (const s of SIDES) { hands[s].tracked = false; hands[s].rayOk = false; }
   for (const src of session.inputSources) {
     const side = src.handedness; if (side !== 'left' && side !== 'right') continue;
     const H = hands[side]; H.src = src;
-    if (src.gripSpace) { const gp = frame.getPose(src.gripSpace, ref); if (gp) { const p = gp.transform.position; H.local.set(p.x * G, (p.y - calib.off) * G, p.z * G); H.tracked = true; } }
+    if (src.gripSpace) { const gp = frame.getPose(src.gripSpace, ref); if (gp) { const p = gp.transform.position; H.local.set(p.x * G, p.y * G, p.z * G); H.tracked = true; } }
     if (src.targetRaySpace) {
       const rp = frame.getPose(src.targetRaySpace, ref);
-      if (rp) { const p = rp.transform.position, o = rp.transform.orientation; H.rayO.set(p.x * G, (p.y - calib.off) * G, p.z * G); H.q.set(o.x, o.y, o.z, o.w); H.rayD.set(0, 0, -1).applyQuaternion(H.q); H.rayOk = true; }
+      if (rp) { const p = rp.transform.position, o = rp.transform.orientation; H.rayO.set(p.x * G, p.y * G, p.z * G); H.q.set(o.x, o.y, o.z, o.w); H.rayD.set(0, 0, -1).applyQuaternion(H.q); H.rayOk = true; }
     }
   }
   const wasTouch = [loco.touch[0], loco.touch[1]];
@@ -2883,8 +2891,9 @@ function drawSettings(g) {
   g.textAlign = 'left'; g.fillStyle = '#c8d3ff'; g.font = `21px ${FONT}`; tutWrap(g, GFX_INFO[S.gfx], 950).forEach((l, i) => g.fillText(l, 34, 436 + i * 27));
   g.fillStyle = '#ffd54f'; g.font = `19px ${FONT}`; g.fillText('Resolution changes apply the next time you enter VR.', 34, 518);
   g.fillStyle = '#6f7fb8'; g.font = `17px ${FONT}`;
-  g.fillText(`Ape Collectors v${VERSION}`, 24, 586);
-  g.fillText('Ape model "Monkeys place asset" by itz.ya.man.radiell (Sketchfab), licensed CC BY 4.0.', 24, 612, 976);
+  g.fillText(`Ape Collectors v${VERSION}`, 24, 564);
+  g.fillText('Ape model "Monkeys place asset" by itz.ya.man.radiell (Sketchfab), licensed CC BY 4.0.', 24, 588, 976);
+  g.fillText('Movement: GorillaLocomotion by Another Axiom (Kerestell Smith), MIT License.', 24, 612, 976);
 }
 /* ---- the CAMERA tab and the photo viewer ---- */
 function drawCamPage(g) {
