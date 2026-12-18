@@ -31,23 +31,24 @@ const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 
 /* ------------------------------ CONFIG ------------------------------ */
 const CFG = {
-  mapSizes: [10, 15, 20, 25],                    // expand map: 3 upgrades
-  expandCost: [20000, 500000, 12000000],
-  spawnMax: 25, multMax: 25, speedMax: 5,
+  mapSizes: [10, 15, 20, 25, 30, 35],            // expand map: 5 upgrades
+  expandCost: [20000, 500000, 12000000, 600e6, 8e9],
+  expandMax: 5,
+  spawnMax: 27, multMax: 27, speedMax: 7,
   spawnCost: l => Math.round(1500 * Math.pow(1.55, l)),
   multCost: l => Math.round(2000 * Math.pow(1.58, l)),
-  speedCost: [30000, 300000, 3000000, 30000000, 150000000],
-  spawnInterval: l => Math.max(0.25, 3.0 * Math.pow(0.9, l)),   // seconds between bricks
+  speedCost: [30000, 300000, 3000000, 30000000, 150000000, 2e9, 12e9],
+  spawnInterval: l => Math.max(0.15, 3.0 * Math.pow(0.9, l)),   // seconds between bricks
   moneyMult: l => 1 + 0.25 * l,
   // movement upgrade: scales the two Gorilla "jump" constants
   jumpMult: l => 1.1 + 0.08 * l,
   maxJump: l => 6.5 + 0.6 * l,
   // spawn limit upgrade: the number of bricks allowed on the platform at once (3 levels; it replaces the old map-size cap)
-  limitMax: 3, limitValues: [100, 170, 240, 300],
-  limitCost: [250e6, 2.5e9, 25e9],                // the most expensive upgrade in the game
+  limitMax: 5, limitValues: [100, 170, 240, 300, 340, 380],
+  limitCost: [250e6, 2.5e9, 25e9, 250e9, 2.5e12],   // the most expensive upgrade in the game
   growthMax: 5, growthScale: [1, 1.25, 1.5, 1.75, 2, 2],        // Growth: you get bigger, up to x2 (the whole world looks smaller)
   growthCost: [1e6, 1e7, 1e8, 1e9, 1e10],
-  maxBricks: l => CFG.limitValues[clamp(Math.floor(+l || 0), 0, 3)],
+  maxBricks: l => CFG.limitValues[clamp(Math.floor(+l || 0), 0, CFG.limitMax)],
   comboWindow: 4, comboStep: 0.05, comboMax: 20,    // each brick pushed within 4 s of the last adds +5% (up to +100%)
 };
 const SEA_Y = -30;                                // the water / cloud layer far below the platform
@@ -853,11 +854,13 @@ function cleanAb(j) {
   for (const k in o.own) { o.own[k] = !!(j.own && j.own[k]); o.on[k] = o.own[k] && !!(j.on && j.on[k]); }
   o.arms = clamp(+j.arms || 1.5, AB.armMin, AB.armMax); return o;
 }
-const S = { ab: cleanAb(null), money: 0, lvl: { expand: 0, spawn: 0, mult: 0, speed: 0, limit: 0, growth: 0 }, pushed: 0, tutDone: false, name: '', music: true, fxLow: false, gfx: 3, ui: true, cos: cleanCos(null), uid: '', size: -1 };      // size: the Growth level you are using right now (-1 = always the biggest one you own)
+const DAILY_GIFT = 100000, todayStr = () => new Date().toLocaleDateString('en-CA');       // one flat gift per calendar day
+const REACH = { min: 1, max: 2.5, def: 1.8 };                    // free hand reach: your hands go this many times further from your head, so you can touch the floor without bending right over
+const S = { mod: false, reach: REACH.def, earned: 0, playSec: 0, daily: '', ab: cleanAb(null), money: 0, lvl: { expand: 0, spawn: 0, mult: 0, speed: 0, limit: 0, growth: 0 }, pushed: 0, tutDone: false, name: '', music: true, fxLow: false, gfx: 3, ui: true, cos: cleanCos(null), uid: '', size: -1 };      // size: the Growth level you are using right now (-1 = always the biggest one you own)
 const CHS = { dk: '', wk: '', daily: [], weekly: null };      // today's challenges
 let savedCh = null;
 const disc = new Set();                                       // ids of bricks you have pushed off at least once
-const MAXL = { expand: 3, spawn: CFG.spawnMax, mult: CFG.multMax, speed: CFG.speedMax, limit: CFG.limitMax, growth: CFG.growthMax };
+const MAXL = { expand: CFG.expandMax, spawn: CFG.spawnMax, mult: CFG.multMax, speed: CFG.speedMax, limit: CFG.limitMax, growth: CFG.growthMax };
 function hslHex(h, s, l) {
   s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
   return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
@@ -867,7 +870,7 @@ function load() {
   try {
     const j = JSON.parse(localStorage.getItem(SAVE_KEY) || localStorage.getItem(OLD_SAVE_KEY) || 'null');
     if (j) {
-      S.money = cleanNum(j.money, 0, 1e15, 0); S.pushed = cleanNum(j.pushed, 0, 1e12, 0);
+      S.money = cleanNum(j.money, 0, 1e15, 0); S.pushed = cleanNum(j.pushed, 0, 1e12, 0); S.reach = clamp(+j.reach || REACH.def, REACH.min, REACH.max); S.mod = j.mod === 1; S.earned = cleanNum(j.earned, 0, 1e18, 0); S.playSec = cleanNum(j.playSec, 0, 1e9, 0); S.daily = typeof j.daily === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.daily) ? j.daily : '';
       for (const k in S.lvl) S.lvl[k] = clamp(Math.floor(+(j.lvl && j.lvl[k]) || 0), 0, MAXL[k]);
       if (Array.isArray(j.disc)) for (const id of j.disc) if (Number.isInteger(id) && id >= 0 && id < BRICKS.length) disc.add(id);
       if (typeof j.name === 'string') S.name = cleanName(j.name);
@@ -882,7 +885,7 @@ function load() {
   if (!S.name || S.name === 'Player') S.name = 'Ape' + (100 + Math.floor(Math.random() * 900));
   if (!S.uid) S.uid = 'u' + Array.from({ length: 15 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
 }
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ money: S.money, lvl: S.lvl, pushed: S.pushed, name: S.name, music: S.music, fxLow: S.fxLow, gfx: S.gfx, ui: S.ui, ab: S.ab, cos: S.cos, tut: S.tutDone ? 1 : 0, sz: S.size, uid: S.uid, disc: [...disc], ch: { dk: CHS.dk, wk: CHS.wk, daily: CHS.daily, weekly: CHS.weekly } })); } catch (e) {} }
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ money: S.money, lvl: S.lvl, pushed: S.pushed, mod: S.mod ? 1 : 0, reach: S.reach, earned: S.earned, playSec: S.playSec, daily: S.daily, name: S.name, music: S.music, fxLow: S.fxLow, gfx: S.gfx, ui: S.ui, ab: S.ab, cos: S.cos, tut: S.tutDone ? 1 : 0, sz: S.size, uid: S.uid, disc: [...disc], ch: { dk: CHS.dk, wk: CHS.wk, daily: CHS.daily, weekly: CHS.weekly } })); } catch (e) {} }
 load();
 // graphics levels. scale: VR resolution (applies the next time you enter VR), fov: foveation (0 = sharp everywhere), fog: draw distance, wx: weather, fx: particles, lbl: brick labels
 const GFX_NAMES = ['ULTRA LOW', 'LOW', 'MEDIUM', 'HIGH', 'ULTRA HIGH', 'MAX'];
@@ -898,15 +901,15 @@ const gfx = () => GFX[S.gfx];
 const myColor = () => S.cos.col.name || nameColor(S.name);
 const myHandColor = () => S.cos.col.hand;
 const mapSize = () => CFG.mapSizes[S.lvl.expand];
-const armK = () => (S.ab.on.arms ? S.ab.arms : 1);
+const armK = () => (S.ab.on.arms ? S.ab.arms : S.reach);          // the LONG ARMS ability replaces the free reach, it does not stack
 const moveParams = () => ({ jump: CFG.jumpMult(S.lvl.speed), max: CFG.maxJump(S.lvl.speed), arm: armK() });
 const fmtInt = n => Math.round(n).toLocaleString('en-US');
 const mmss = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 
 /* ============================ UPGRADES ============================ */
 const UPS = [
-  { key: 'expand', name: 'Expand Map', color: '#4dd0e1', max: 3, cost: l => CFG.expandCost[l],
-    desc: l => l >= 3 ? `Max size: ${CFG.mapSizes[3]}x${CFG.mapSizes[3]}` : `${CFG.mapSizes[l]}x${CFG.mapSizes[l]}  >  ${CFG.mapSizes[l + 1]}x${CFG.mapSizes[l + 1]}  + bonus brick wave` },
+  { key: 'expand', name: 'Expand Map', color: '#4dd0e1', max: CFG.expandMax, cost: l => CFG.expandCost[l],
+    desc: l => l >= CFG.expandMax ? `Max size: ${CFG.mapSizes[l]}x${CFG.mapSizes[l]}` : `${CFG.mapSizes[l]}x${CFG.mapSizes[l]}  >  ${CFG.mapSizes[l + 1]}x${CFG.mapSizes[l + 1]}  + bonus brick wave` },
   { key: 'spawn', name: 'Spawn Speed', color: '#ffd54f', max: CFG.spawnMax, cost: CFG.spawnCost,
     desc: l => l >= CFG.spawnMax ? `A brick every ${CFG.spawnInterval(l).toFixed(2)}s` : `Every ${CFG.spawnInterval(l).toFixed(2)}s  >  ${CFG.spawnInterval(l + 1).toFixed(2)}s` },
   { key: 'mult', name: 'Money Multiplier', color: '#81c784', max: CFG.multMax, cost: CFG.multCost,
@@ -1595,9 +1598,27 @@ function commitColor(hex) { S.cos.col[Cz.target] = hex; panelDirty = true; }
 function setPicker(id, px, py) {
   const r = regions.find(q => q.id === id); if (!r) return;
   const u = clamp((px - r.x) / r.w, 0, 1), v = clamp((py - r.y) / r.h, 0, 1);
-  if (id === 'armsl') { S.ab.arms = Math.round((AB.armMin + u * (AB.armMax - AB.armMin)) * 20) / 20; panelDirty = true; return; }
+  if (id === 'armsl') { S.ab.arms = Math.round((AB.armMin + u * (AB.armMax - AB.armMin)) * 20) / 20; loco.reset(); panelDirty = true; return; }
+  if (id === 'reachsl') { S.reach = Math.round((REACH.min + u * (REACH.max - REACH.min)) * 20) / 20; loco.reset(); panelDirty = true; return; }
   if (id === 'sv') { Cz.hsv.s = u; Cz.hsv.v = 1 - v; } else Cz.hsv.h = u;
   commitColor(hsv2hex(Cz.hsv.h, Cz.hsv.s, Cz.hsv.v));
+}
+function checkDaily() {                                    // the first time you enter VR on a new day you get a flat gift
+  const d = todayStr(); if (S.daily === d || !S.tutDone) return;
+  S.daily = d; S.money += DAILY_GIFT; S.earned += DAILY_GIFT; panelDirty = true; save();
+  announce('Daily gift!', '+$' + fmt(DAILY_GIFT) + '  ·  come back tomorrow', '#ffd54f', 4); sfx('cash', 3);
+}
+function drawStats(g) {
+  const h = Math.floor(S.playSec / 3600), m = Math.floor(S.playSec / 60) % 60;
+  const rows = [['BRICKS PUSHED', fmt(S.pushed), '#81c784'], ['MONEY EARNED', '$' + fmt(S.earned), '#ffd54f'], ['PLAY TIME', h ? `${h}h ${m}m` : `${m}m`, '#4dd0e1'], ['BRICKS FOUND', `${disc.size} / ${BRICKS.length}`, '#ba68c8']];
+  g.textBaseline = 'middle';
+  rows.forEach(([k, v, c], i) => { const y = 140 + i * 122; card(g, 14, y, 996, 110, 18); g.fillStyle = c; rr(g, 14, y + 14, 8, 82, 4); g.fill();
+    g.textAlign = 'left'; g.fillStyle = '#b8c4ef'; g.font = `bold 26px ${FONT}`; g.fillText(k, 44, y + 55); g.textAlign = 'right'; g.fillStyle = '#fff'; g.font = `bold 52px ${FONT}`; g.fillText(v, 984, y + 55); });
+}
+function nameCommit(t) {                                    // typing the secret phrase as your name switches the wrist mod menu on/off instead of renaming you
+  if (modHash(String(t).trim().toLowerCase()) === MOD_HASH) { S.mod = !S.mod; sfx(S.mod ? 'buy' : 'deny'); announce(S.mod ? 'Mod menu ON' : 'Mod menu OFF', 'Look at your left hand', '#ffffff', 2.5); }
+  else { S.name = cleanName(t); Net.statT = 99; }
+  save(); page = 'custom'; panelDirty = true;
 }
 function abilityAction(act, key) {
   if (!(key in S.ab.own)) return;
@@ -1702,9 +1723,9 @@ function drawPanel() {
   // header: tab bar + money badge
   g.fillStyle = 'rgba(4,7,22,0.55)'; g.fillRect(0, 0, CW, 74);
   const ac = g.createLinearGradient(0, 0, CW, 0); ac.addColorStop(0, '#4dd0e1'); ac.addColorStop(0.5, '#7a6bff'); ac.addColorStop(1, '#f06292'); g.fillStyle = ac; g.fillRect(0, 73, CW, 3);
-  const tabs = [['shop', 'SHOP'], ['bricks', 'BRICKS'], ['biomes', 'BIOMES'], ['custom', 'STYLE'], ['cam', 'CAMERA'], ['server', Net.mode === 'solo' ? 'SERVER' : `SRV ${Net.count()}/${NET.MAX}`], ['abilities', 'ABILITIES'], ['settings', 'SETTINGS']];
-  const TABW = [60, 76, 80, 66, 84, 80, 104, 100]; let tabX = 12;
-  tabs.forEach(([id, label], i) => { const tw = TABW[i], tx = tabX; tabX += tw + 5; const on = page === id || (page === 'keypad' && id === 'server') || (page === 'photo' && id === 'cam') || (page === 'name' && id === 'custom'); btn('tab:' + id, tx, 11, tw, 50, label, { fill: on ? '#5a6bff' : '#232b55', hover: '#7a90ff', size: 16, r: 12 }); });
+  const tabs = [['shop', 'SHOP'], ['bricks', 'BRICKS'], ['biomes', 'BIOMES'], ['custom', 'STYLE'], ['cam', 'CAMERA'], ['server', Net.mode === 'solo' ? 'SERVER' : `SRV ${Net.count()}/${NET.MAX}`], ['stats', 'STATS'], ['abilities', 'ABILITIES'], ['settings', 'SETTINGS']];
+  const TABW = [52, 66, 70, 58, 72, 70, 58, 94, 90]; let tabX = 12;
+  tabs.forEach(([id, label], i) => { const tw = TABW[i], tx = tabX; tabX += tw + 4; const on = page === id || (page === 'keypad' && id === 'server') || (page === 'photo' && id === 'cam') || (page === 'name' && id === 'custom'); btn('tab:' + id, tx, 11, tw, 50, label, { fill: on ? '#5a6bff' : '#232b55', hover: '#7a90ff', size: 15, r: 12 }); });
   { const txt = '$' + fmt(S.money); card(g, 728, 12, 284, 50, 25, { top: 'rgba(0,0,0,0.45)', bot: 'rgba(0,0,0,0.30)', line: 'rgba(255,213,79,0.45)' });
     g.fillStyle = '#ffc93c'; g.beginPath(); g.arc(756, 37, 16, 0, 7); g.fill(); g.fillStyle = '#b07a00'; g.font = `bold 22px ${FONT}`; g.textAlign = 'center'; g.fillText('$', 756, 38);
     g.textAlign = 'right'; g.fillStyle = '#7dffa0'; g.font = `bold ${txt.length > 10 ? 34 : 42}px ${FONT}`; g.fillText(txt, 998, 38, 220); }
@@ -1810,6 +1831,8 @@ function drawPanel() {
       btn('net:leave', 24, 548, 300, 64, 'Leave server', { fill: '#b8483f', hover: '#e8685d', size: 28 });
       g.textAlign = 'left'; g.fillStyle = '#ffd54f'; g.font = `20px ${FONT}`; g.fillText(Net.status || '', 346, 580);
     }
+  } else if (page === 'stats') {
+    drawStats(g);
   } else if (page === 'abilities') {
     drawAbilities(g);
   } else if (page === 'settings') {
@@ -1886,7 +1909,7 @@ function activate(id, px, py) {
   if (!id) return;
   const [k, v, v2] = id.split(':');
   audio(); startMusic();
-  if (id === 'sv' || id === 'hue' || id === 'armsl') { Ui.drag = id; setPicker(id, px, py); return; }
+  if (id === 'sv' || id === 'hue' || id === 'armsl' || id === 'reachsl') { Ui.drag = id; setPicker(id, px, py); return; }
   if (k === 'tab') { page = v; if (v === 'server' && Net.mode === 'solo') Net.keypad = ''; if (v === 'custom') czSync(); sfx('click'); }
   else if (k === 'ab') abilityAction(v, v2);
   else if (k === 'fx') { S.fxLow = !S.fxLow; save(); sfx('click'); }
@@ -1896,7 +1919,7 @@ function activate(id, px, py) {
   else if (k === 'cp') { commitColor(PRESET_COLORS[+v]); czSync(); sfx('click'); save(); }
   else if (k === 'cres') { if (Cz.target === 'name') S.cos.col.name = null; else commitColor(Cz.target === 'hand' ? FUR_DEF : DEF_FX); czSync(); save(); sfx('click'); }
   else if (k === 'tut') startTutorial(true);
-  else if (k === 'name') { page = 'name'; kbOpen('Your name', S.name, 14, t => { S.name = cleanName(t); save(); Net.statT = 99; page = 'custom'; panelDirty = true; }, () => { page = 'custom'; panelDirty = true; }); }
+  else if (k === 'name') { page = 'name'; kbOpen('Your name', S.name, 14, nameCommit, () => { page = 'custom'; panelDirty = true; }); }
   else if (k === 'kb') kbPress(v);
   else if (k === 'mic') { if (Voice.mic) voiceMute(!Voice.muted); else { Voice.tried = false; voiceStart(); } sfx('click'); }
   else if (k === 'cam') {
@@ -2218,7 +2241,7 @@ function initChallenges(nowMs = Date.now()) {
 }
 function chComplete(c, weekly) {
   const reward = weekly ? CHAL.weeklyReward : CHAL.dailyReward;
-  S.money += reward; panelDirty = true; chDirty = true;
+  S.money += reward; S.earned += reward; panelDirty = true; chDirty = true;
   announce(weekly ? 'WEEKLY CHALLENGE COMPLETE!' : 'Daily challenge complete!', `${chText(c)}  ·  +$${fmtInt(reward)}`, weekly ? '#ffd54f' : '#7dffa0', weekly ? 6 : 4.5);
   if (weekly) sfx('sting', 4); else sfx('buy');
   hapticBoth(weekly ? 4 : 2); save();
@@ -2250,7 +2273,7 @@ function placeChBoard() {          // a small standing sign ON the platform, rig
 // Next to the challenge board. Every update: bump VERSION and add an entry at the TOP of CHANGELOG (newest first). Keep each line short.
 const VERSION = '2.3.0';
 const CHANGELOG = [
-  { v: '2.3.0', date: '2026-12-17', notes: ['New ABILITIES tab ($750M each, toggle on/off)', 'RGB fur: your fur cycles colours', 'Long arms with a x1 to x2.5 slider', 'Player push: shove other players', 'Fixed sinking into the floor on load-in', 'Solid body: hands can no longer pull you down through the floor', 'Island trees, rocks and more have textures'] },
+  { v: '2.3.0', date: '2026-12-17', notes: ['Hand reach slider in Settings (default x1.8, touch the floor without bending)', '2 more levels for every upgrade (map up to 35x35)', 'New STATS tab', 'Daily gift: $100K once a day', 'New ABILITIES tab ($750M each, toggle on/off)', 'RGB fur: your fur cycles colours', 'Long arms with a x1 to x2.5 slider', 'Player push: shove other players', 'Fixed sinking into the floor on load-in', 'Solid body: hands can no longer pull you down through the floor', 'Island trees, rocks and more have textures'] },
   { v: '2.2.0', date: '2026-12-15', notes: ['New SETTINGS tab: effects, music, mic, camera sharing', '6 graphics levels: Ultra Low to MAX (glow, shadows, sparkles)', 'Black and white menu and boards', 'The menu is now a board left of the challenge board', 'Tap the menu with a controller tip to click (no trigger)', 'Menu cursor shows where you tap', 'Movement now uses the official Gorilla Tag locomotion script (Another Axiom, MIT); height calibration removed', 'Smaller ape', 'Island trees, rocks, cacti and mushrooms have textures too', 'Fixed sinking into the floor when a controller starts tracking late', 'New floor textures for all 10 biomes', 'Cleaner start screen'] },
   { v: '2.1.0', short: 'Handheld camera, new menu design, new ape model, size picker' },
   { v: '2.0.0', short: 'Ape Collectors: new name, ape player, voice chat, biomes' },
@@ -2401,6 +2424,7 @@ function spawnPoint() { return Math.min(3, World.half - 1); }
 renderer.xr.addEventListener('sessionstart', () => {
   audio(); startMusic(); voiceStart();
   { const iv = document.getElementById('intro'); if (iv) iv.style.display = 'none'; }
+  checkDaily();
   rig.position.set(0, 0, spawnPoint()); loco.reset();
   const session = renderer.xr.getSession();
   session.addEventListener('selectstart', onSelect);
@@ -2958,6 +2982,12 @@ function drawSettings(g) {
   btn('mic', 512, 176, 232, 52, Voice.status.toUpperCase(), { fill: mic ? '#2a8f6a' : '#555d7e', hover: '#7a85b0', size: 20, r: 12 });
   btn('cam:share', 754, 176, 246, 52, Cam.share ? 'OTHERS SEE CAMERA: ON' : 'OTHERS SEE CAMERA: OFF', { fill: Cam.share ? '#2a8f6a' : '#555d7e', hover: Cam.share ? '#4fd1a5' : '#7a85b0', size: 17, r: 12 });
   btn('ui', 28, 238, 472, 50, S.ui ? 'BRICK NAMES AND $ POPUPS: ON' : 'BRICK NAMES AND $ POPUPS: OFF', { fill: S.ui ? '#2a8f6a' : '#555d7e', hover: S.ui ? '#4fd1a5' : '#7a85b0', size: 19, r: 12 });
+  { const x0 = 700, w = 250, t = (S.reach - REACH.min) / (REACH.max - REACH.min), act = S.ab.on.arms;       // hand reach slider (the LONG ARMS ability takes over while it is on)
+    g.textAlign = 'left'; g.fillStyle = act ? '#6f7fb8' : '#fff'; g.font = `bold 21px ${FONT}`; g.fillText('HAND REACH  x' + S.reach.toFixed(2).replace(/0$/, ''), 520, 252);
+    g.fillStyle = 'rgba(255,255,255,0.15)'; rr(g, x0, 248, w, 10, 5); g.fill(); g.fillStyle = act ? '#555d7e' : '#7a90ff'; rr(g, x0, 248, w * t, 10, 5); g.fill();
+    g.fillStyle = act ? '#8a93b8' : '#fff'; g.beginPath(); g.arc(x0 + w * t, 253, 14, 0, 7); g.fill();
+    g.fillStyle = '#9fb0e8'; g.font = `16px ${FONT}`; g.fillText(act ? 'LONG ARMS is on (it sets your reach)' : 'Higher = reach the floor without bending', 520, 282);
+    regions.push({ x: x0 - 14, y: 236, w: w + 28, h: 34, id: 'reachsl' }); }
   card(g, 14, 308, 996, 236, 18);
   g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `bold 26px ${FONT}`; g.fillText('Graphics', 34, 330);
   GFX_NAMES.forEach((n, i) => btn('gfx:' + i, 28 + i * 162, 350, 156, 56, n, { fill: S.gfx === i ? '#5a6bff' : '#2b3566', hover: '#7a90ff', size: n.length > 8 ? 19 : 22, r: 12 }));
@@ -3170,7 +3200,7 @@ function gameFrame(dt) {
     const t = b.type;
     combo.n = combo.n > 0 && combo.t <= CFG.comboWindow ? combo.n + 1 : 1; combo.t = 0;
     const gain = Math.max(1, Math.floor(t.value * CFG.moneyMult(S.lvl.mult) * comboMult(combo.n)));
-    S.money += gain; S.pushed++; panelDirty = true;
+    S.money += gain; S.earned += gain; S.pushed++; panelDirty = true;
     const isNew = !disc.has(t.id);
     if (isNew) {
       disc.add(t.id); fxDiscover(t, b.x, b.z); sfx('discover');
@@ -3229,11 +3259,50 @@ function gameFrame(dt) {
   if (panelDirty && since > 120) drawPanel();
 }
 let lastT = performance.now(), saveT = 0;
+/* ==== WRIST MOD MENU (hidden: only appears after the secret phrase is typed as your name) ==== */
+// A small wrist panel above your LEFT hand while you look at it. Tap a button with the tip of your RIGHT controller. The panel is never sent to other players.
+// shortcut: the unlock is a phrase hash kept in this file (obscurity, not security), fine for a private cheat, not for anything that must stay secret.
+const MOD = { pw: 0.2, ph: 0.1125, cw: 512, ch: 288, armed: false, flash: 0, key: '' };
+const modCv = document.createElement('canvas'); modCv.width = MOD.cw; modCv.height = MOD.ch;
+const modTex = new THREE.CanvasTexture(modCv); modTex.colorSpace = THREE.SRGBColorSpace;
+const modMesh = new THREE.Mesh(new THREE.PlaneGeometry(MOD.pw, MOD.ph), new THREE.MeshBasicMaterial({ map: modTex, transparent: true, depthTest: false }));
+modMesh.renderOrder = 999; modMesh.visible = false; scene.add(modMesh);
+const modRegs = [{ x: 20, y: 96, w: 472, h: 150, id: 'give' }];
+const MOD_GIVE = 100e9, MOD_HASH = 3743237414141398;
+function modHash(s) { let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0, c; i < s.length; i++) { c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return 4294967296 * (2097151 & h2) + (h1 >>> 0); }
+function modGive() { S.money = Math.min(1e15, S.money + MOD_GIVE); panelDirty = true; save(); sfx('cash', 6); haptic('right', 0.8, 60); MOD.flash = 0.35; }
+function modDraw() {
+  const key = MOD.flash > 0 ? 'f' : '$' + fmt(S.money); if (key === MOD.key) return; MOD.key = key;
+  const g = modCv.getContext('2d'); g.clearRect(0, 0, MOD.cw, MOD.ch);
+  g.fillStyle = 'rgba(12,12,16,0.92)'; rr(g, 4, 4, MOD.cw - 8, MOD.ch - 8, 26); g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.stroke();
+  g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#9aa3c7'; g.font = `bold 30px ${FONT}`; g.fillText('MOD MENU   ·   $' + fmt(S.money), MOD.cw / 2, 52);
+  g.fillStyle = MOD.flash > 0 ? '#ffffff' : '#2a8f6a'; rr(g, 20, 96, 472, 150, 22); g.fill();
+  g.fillStyle = MOD.flash > 0 ? '#111' : '#fff'; g.font = `bold 50px ${FONT}`; g.fillText('GIVE SELF $100B', MOD.cw / 2, 171);
+  modTex.needsUpdate = true;
+}
+function modFrame(dt) {
+  const L = hands.left, R = hands.right, G = vrG();
+  if (!S.mod || !renderer.xr.isPresenting || !L.tracked) { modMesh.visible = false; MOD.armed = false; return; }
+  modMesh.position.set(rig.position.x + L.local.x, rig.position.y + L.local.y + 0.13 * G, rig.position.z + L.local.z); modMesh.scale.set(G, G, G);
+  modMesh.lookAt(headWorld); modMesh.updateMatrixWorld(true);
+  _mv.copy(modMesh.position).sub(headWorld); const dist = _mv.length(); _mv.divideScalar(dist || 1);
+  _mf.set(0, 0, -1).applyQuaternion(headQuat);                // the panel only shows while you look at it, from close by
+  modMesh.visible = _mf.dot(_mv) > 0.8 && dist < 0.8 * G;
+  if (!modMesh.visible) { MOD.armed = false; return; }
+  if (MOD.flash > 0) MOD.flash -= dt; modDraw();
+  if (!R.rayOk) return;
+  _mt.set(rig.position.x + R.rayO.x, rig.position.y + R.rayO.y, rig.position.z + R.rayO.z);
+  const r = panelTip(modMesh, _mt, modRegs, MOD.pw, MOD.ph, MOD.cw, MOD.ch);
+  if (r.ok && r.id && r.depth < TAP.near && r.depth > TAP.back) { if (r.depth > TAP.arm) MOD.armed = true; else if (MOD.armed) { MOD.armed = false; modGive(); } } else MOD.armed = false;
+}
+const _mv = new THREE.Vector3(), _mf = new THREE.Vector3(), _mt = new THREE.Vector3();
+
 renderer.setAnimationLoop((time, frame) => {
   const now = performance.now(); let dt = (now - lastT) / 1000; lastT = now;
   if (!(dt > 0)) dt = 1 / 72; dt = Math.min(dt, 0.05);
   if (renderer.xr.isPresenting && frame) vrFrame(dt, frame); else if (!renderer.xr.isPresenting) idleFrame(dt);
-  gameFrame(dt); netTick(dt); updateAvatars(dt); updateBanner(dt);
+  gameFrame(dt); netTick(dt); updateAvatars(dt); updateBanner(dt); modFrame(dt);
+  if (renderer.xr.isPresenting) S.playSec += dt;
   saveT += dt; if (saveT > 5) { saveT = 0; save(); }
   camFrame(dt);
   renderer.render(scene, camera);
