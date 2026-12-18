@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <link rel="manifest" href="manifest.json">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ape Collectors</title>
@@ -198,6 +197,7 @@ class Locomotion {
   update(dt, rig, headLocal, hl, P) {
     this.respawned = false; this.armK = P.arm || 1;
     // ---- rigidbody: gravity + standing on the platform ----
+    const y0 = rig.y;
     this.v.y -= GRAVITY * GS * dt;
     rig.addScaledVector(this.v, dt);
     this.grounded = false;
@@ -244,6 +244,8 @@ class Locomotion {
         _rbm.copy(this.lastHead).sub(headW);
     }
     if (_rbm.lengthSq() > 0) rig.add(_rbm);
+    // the body is solid: hands pushing or pinned on the floor can pull you down, but never through it (feet stay on the platform top)
+    if (y0 > -0.05 * GS && rig.y < 0 && Math.abs(rig.x) <= hh && Math.abs(rig.z) <= hh) { rig.y = 0; if (this.v.y < 0) this.v.y = 0; this.grounded = true; }
     headW = _hw.copy(headLocal).add(rig);
     this.lastHead.copy(headW);
     // ---- final hand positions (the "followers") ----
@@ -2248,7 +2250,7 @@ function placeChBoard() {          // a small standing sign ON the platform, rig
 // Next to the challenge board. Every update: bump VERSION and add an entry at the TOP of CHANGELOG (newest first). Keep each line short.
 const VERSION = '2.3.0';
 const CHANGELOG = [
-  { v: '2.3.0', date: '2026-12-17', notes: ['New ABILITIES tab ($750M each, toggle on/off)', 'RGB fur: your fur cycles colours', 'Long arms with a x1 to x2.5 slider', 'Player push: shove other players', 'Fixed sinking into the floor on load-in', 'Island trees, rocks and more have textures'] },
+  { v: '2.3.0', date: '2026-12-17', notes: ['New ABILITIES tab ($750M each, toggle on/off)', 'RGB fur: your fur cycles colours', 'Long arms with a x1 to x2.5 slider', 'Player push: shove other players', 'Fixed sinking into the floor on load-in', 'Solid body: hands can no longer pull you down through the floor', 'Island trees, rocks and more have textures'] },
   { v: '2.2.0', date: '2026-12-15', notes: ['New SETTINGS tab: effects, music, mic, camera sharing', '6 graphics levels: Ultra Low to MAX (glow, shadows, sparkles)', 'Black and white menu and boards', 'The menu is now a board left of the challenge board', 'Tap the menu with a controller tip to click (no trigger)', 'Menu cursor shows where you tap', 'Movement now uses the official Gorilla Tag locomotion script (Another Axiom, MIT); height calibration removed', 'Smaller ape', 'Island trees, rocks, cacti and mushrooms have textures too', 'Fixed sinking into the floor when a controller starts tracking late', 'New floor textures for all 10 biomes', 'Cleaner start screen'] },
   { v: '2.1.0', short: 'Handheld camera, new menu design, new ape model, size picker' },
   { v: '2.0.0', short: 'Ape Collectors: new name, ape player, voice chat, biomes' },
