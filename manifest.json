@@ -1,0 +1,14 @@
+{
+  "background_color": "#ffffff",
+  "dir": "ltr",
+  "display": "fullscreen",
+  "name": "Ape Collectors VR",
+  "orientation": "landscape",
+  "scope": "/Ape-Collectors/",
+  "short_name": "Ape Collectors",
+  "start_url": "/Ape-Collectors/",
+  "theme_color": "#57065b",
+  "description": "Ape Collectors is a relaxed, arcade-style VR game built around one simple, satisfying action: knocking bricks off the edge.\nYou play as a chunky ape. There are no joysticks. You move the way Gorilla Tag players do: push against the floor with your hands to walk, and swing your arms down to jump. Bricks keep appearing on the platform. Swing your hands through them to send them tumbling into the sea, and every brick you push off pays out money.",
+  "id": "/vr-game/",
+  "lang": "en"
+}
