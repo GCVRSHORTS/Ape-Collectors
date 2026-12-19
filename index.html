@@ -496,6 +496,16 @@ const _cum = [];
     ['Aurora Snowflake', 'd8f3ff', '7fd0ff', 'star', 'snow', 'crystal', .8, .2, .8, 3, 3],           // Snow
     ['Magma Dragon Egg', '3a1208', 'ff6a00', 'orb', 'flame', 'lava', .7, .85, .7, 4, 7],             // Volcano
     ['Stardust Singularity', '0a0420', 'ff9bff', 'knot', 'stars', 'neon', .9, .9, .9, 5, 9],        // Galaxy
+    ['Clover Charm', '2fae4a', 'b6ee7a', 'plus', 'leaf', 'gloss', .55, .25, .55, 1, 0],              // Plains
+    ['Wheat Sheaf', 'f2d06b', 'a8731f', 'barrel', 'wave', 'matte', .5, .6, .5, 2, 0],
+    ['Tiki Totem', '7a4a22', '2fb56a', 'stack', 'runes', 'matte', .5, .9, .5, 3, 4],                 // Jungle
+    ['Emerald Vine Knot', '1fae5e', '0b5a3a', 'knot', 'leaf', 'gloss', .8, .4, .8, 2, 4],
+    ['Bog Lantern', '9ccf3a', '2d3a14', 'vase', 'dots', 'glow', .5, .7, .5, 3, 5],                   // Swamp
+    ['Slime Blob', '6fe05a', '2a7a2a', 'orb', 'dots', 'glass', .6, .45, .6, 2, 5],
+    ['Gummy Heart', 'ff6fa8', 'ffd0e4', 'heart', 'dots', 'glass', .65, .35, .6, 2, 6],               // Candy Land
+    ['Rock Candy Spire', 'c88cff', 'ffffff', 'cluster', 'glit', 'crystal', .6, .9, .6, 3, 6],
+    ['Geode Heart', '5a2a9a', 'e0b0ff', 'dode', 'diamond', 'crystal', .7, .7, .7, 4, 8],             // Crystal Caves
+    ['Prism Shard', '7fe8ff', 'b08aff', 'gem', 'stripe', 'holo', .55, .9, .55, 3, 8],
   ];
   const used = new Set(BRICKS.map(b => b.value));
   for (const e of EXCL) {
@@ -510,6 +520,11 @@ function pickBrick(rnd = Math.random) {
   for (let i = 0; i < _cum.length; i++) if (x <= _cum[i]) return BRICKS[i];
   return BRICKS[0];
 }
+
+// Variants: on top of its rarity any brick can spawn Shiny, Golden or Rainbow (same brick, another finish, pays more).
+const VARIANTS = [null, { name: 'Shiny', p: 0.05, mult: 2, col: '#bff4ff' }, { name: 'Golden', p: 0.01, mult: 5, col: '#ffd54f' }, { name: 'Rainbow', p: 0.002, mult: 20, col: '#ff6df0' }];
+function rollVariant(x = Math.random()) { for (let i = 3; i > 0; i--) { if (x < VARIANTS[i].p) return i; x -= VARIANTS[i].p; } return 0; }
+const varMult = v => (v ? VARIANTS[v].mult : 1), varName = (v, n) => (v ? VARIANTS[v].name + ' ' : '') + n;
 
 /* --------------------------- BRICK PHYSICS --------------------------- */
 // Bricks slide on the platform as axis-aligned boxes. Pushers are discs that shove them.
@@ -855,8 +870,8 @@ function cleanAb(j) {
   o.arms = clamp(+j.arms || 1.5, AB.armMin, AB.armMax); return o;
 }
 const DAILY_GIFT = 100000, todayStr = () => new Date().toLocaleDateString('en-CA');       // one flat gift per calendar day
-const REACH = { min: 1, max: 2.5, def: 1.8 };                    // free hand reach: your hands go this many times further from your head, so you can touch the floor without bending right over
-const S = { mod: false, reach: REACH.def, earned: 0, playSec: 0, daily: '', ab: cleanAb(null), money: 0, lvl: { expand: 0, spawn: 0, mult: 0, speed: 0, limit: 0, growth: 0 }, pushed: 0, tutDone: false, name: '', music: true, fxLow: false, gfx: 3, ui: true, cos: cleanCos(null), uid: '', size: -1 };      // size: the Growth level you are using right now (-1 = always the biggest one you own)
+const EYE = { min: 0.3, max: 1, def: 0.5 };                        // eye height as a share of your real standing height: lower eyes = your hands hang down to the floor, no longer arms
+const S = { mod: false, setDone: {}, eyeF: EYE.def, earned: 0, playSec: 0, daily: '', ab: cleanAb(null), money: 0, lvl: { expand: 0, spawn: 0, mult: 0, speed: 0, limit: 0, growth: 0 }, pushed: 0, tutDone: false, name: '', music: true, fxLow: false, gfx: 3, ui: true, cos: cleanCos(null), uid: '', size: -1 };      // size: the Growth level you are using right now (-1 = always the biggest one you own)
 const CHS = { dk: '', wk: '', daily: [], weekly: null };      // today's challenges
 let savedCh = null;
 const disc = new Set();                                       // ids of bricks you have pushed off at least once
@@ -870,7 +885,8 @@ function load() {
   try {
     const j = JSON.parse(localStorage.getItem(SAVE_KEY) || localStorage.getItem(OLD_SAVE_KEY) || 'null');
     if (j) {
-      S.money = cleanNum(j.money, 0, 1e15, 0); S.pushed = cleanNum(j.pushed, 0, 1e12, 0); S.reach = clamp(+j.reach || REACH.def, REACH.min, REACH.max); S.mod = j.mod === 1; S.earned = cleanNum(j.earned, 0, 1e18, 0); S.playSec = cleanNum(j.playSec, 0, 1e9, 0); S.daily = typeof j.daily === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.daily) ? j.daily : '';
+      S.money = cleanNum(j.money, 0, 1e15, 0); S.pushed = cleanNum(j.pushed, 0, 1e12, 0); S.eyeF = clamp(+j.eye || EYE.def, EYE.min, EYE.max); S.mod = j.mod === 1; S.earned = cleanNum(j.earned, 0, 1e18, 0); S.playSec = cleanNum(j.playSec, 0, 1e9, 0); S.daily = typeof j.daily === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.daily) ? j.daily : '';
+      S.setDone = {}; if (Array.isArray(j.sets)) for (const i of j.sets) if (Number.isInteger(i) && i >= 0 && i < 64) S.setDone[i] = 1;
       for (const k in S.lvl) S.lvl[k] = clamp(Math.floor(+(j.lvl && j.lvl[k]) || 0), 0, MAXL[k]);
       if (Array.isArray(j.disc)) for (const id of j.disc) if (Number.isInteger(id) && id >= 0 && id < BRICKS.length) disc.add(id);
       if (typeof j.name === 'string') S.name = cleanName(j.name);
@@ -885,7 +901,7 @@ function load() {
   if (!S.name || S.name === 'Player') S.name = 'Ape' + (100 + Math.floor(Math.random() * 900));
   if (!S.uid) S.uid = 'u' + Array.from({ length: 15 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
 }
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ money: S.money, lvl: S.lvl, pushed: S.pushed, mod: S.mod ? 1 : 0, reach: S.reach, earned: S.earned, playSec: S.playSec, daily: S.daily, name: S.name, music: S.music, fxLow: S.fxLow, gfx: S.gfx, ui: S.ui, ab: S.ab, cos: S.cos, tut: S.tutDone ? 1 : 0, sz: S.size, uid: S.uid, disc: [...disc], ch: { dk: CHS.dk, wk: CHS.wk, daily: CHS.daily, weekly: CHS.weekly } })); } catch (e) {} }
+function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ money: S.money, lvl: S.lvl, pushed: S.pushed, mod: S.mod ? 1 : 0, eye: S.eyeF, earned: S.earned, playSec: S.playSec, daily: S.daily, sets: Object.keys(S.setDone).map(Number), name: S.name, music: S.music, fxLow: S.fxLow, gfx: S.gfx, ui: S.ui, ab: S.ab, cos: S.cos, tut: S.tutDone ? 1 : 0, sz: S.size, uid: S.uid, disc: [...disc], ch: { dk: CHS.dk, wk: CHS.wk, daily: CHS.daily, weekly: CHS.weekly } })); } catch (e) {} }
 load();
 // graphics levels. scale: VR resolution (applies the next time you enter VR), fov: foveation (0 = sharp everywhere), fog: draw distance, wx: weather, fx: particles, lbl: brick labels
 const GFX_NAMES = ['ULTRA LOW', 'LOW', 'MEDIUM', 'HIGH', 'ULTRA HIGH', 'MAX'];
@@ -901,7 +917,7 @@ const gfx = () => GFX[S.gfx];
 const myColor = () => S.cos.col.name || nameColor(S.name);
 const myHandColor = () => S.cos.col.hand;
 const mapSize = () => CFG.mapSizes[S.lvl.expand];
-const armK = () => (S.ab.on.arms ? S.ab.arms : S.reach);          // the LONG ARMS ability replaces the free reach, it does not stack
+const armK = () => (S.ab.on.arms ? S.ab.arms : 1);
 const moveParams = () => ({ jump: CFG.jumpMult(S.lvl.speed), max: CFG.maxJump(S.lvl.speed), arm: armK() });
 const fmtInt = n => Math.round(n).toLocaleString('en-US');
 const mmss = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
@@ -972,13 +988,17 @@ function sting(tier) {
     case 7: sweep(60, 30, 1.0, 'sine', 0.25); sweep(200, 1600, 0.9, 'sawtooth', 0.05); [523, 659, 784, 1046, 1318, 1568, 2093].forEach((f, i) => tone(f, 0.8, 'sine', 0.07, 0.5 + i * 0.08)); sweep(1600, 3200, 0.6, 'triangle', 0.04, 0.9); break;
   }
 }
+const HIT_SND = [[190, 'triangle'], [250, 'triangle'], [330, 'sine'], [440, 'sine'], [523, 'triangle'], [392, 'sawtooth'], [523, 'sine'], [660, 'sine']];     // [pitch, wave] per tier
 function sfx(name, tier = 0) {
   if (!actx) return;
   if (name === 'sting') { sting(tier); return; }
   if (name === 'cash') { const b = 520 + tier * 90; tone(b, 0.1, 'triangle', 0.1); tone(b * 1.5, 0.16, 'triangle', 0.09, 0.07); if (tier >= 4) tone(b * 2, 0.3, 'sine', 0.09, 0.14); }
   else if (name === 'buy') { tone(440, 0.1, 'square', 0.06); tone(660, 0.1, 'square', 0.06, 0.08); tone(880, 0.2, 'square', 0.06, 0.16); }
   else if (name === 'deny') { tone(150, 0.18, 'sawtooth', 0.07); }
-  else if (name === 'hit') { tone(180 + Math.random() * 40, 0.05, 'triangle', 0.05); }
+  else if (name === 'hit') {                                           // the rarer the brick, the higher and more chime-like it rings
+    const [f, ty] = HIT_SND[tier] || HIT_SND[0], f1 = f * (1 + Math.random() * 0.15);
+    tone(f1, 0.05 + tier * 0.012, ty, 0.05); if (tier >= 2) tone(f1 * (tier >= 6 ? 3 : 2), 0.06 + tier * 0.02, 'sine', 0.035, 0.012); if (tier === 7) sweep(300, 1800, 0.18, 'triangle', 0.025);
+  }
   else if (name === 'rare') { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.35, 'triangle', 0.09, i * 0.09)); }
   else if (name === 'discover') { tone(740, 0.12, 'sine', 0.1); tone(988, 0.2, 'sine', 0.1, 0.1); }
   else if (name === 'biome') { [392, 494, 587, 784].forEach((f, i) => tone(f, 0.5, 'sine', 0.08, i * 0.12)); }
@@ -1043,7 +1063,8 @@ scene.background = new THREE.Color(BIOMES[0].sky);
 scene.fog = new THREE.Fog(BIOMES[0].fog, 35, 150);
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.05, 700);
 const rig = new THREE.Group();            // the "Player" object: rig.position is moved by the locomotion
-rig.add(camera); scene.add(rig);
+const eye = new THREE.Group();            // sits BELOW the rig by the eye-height setting (camera and controllers hang on it)
+eye.add(camera); rig.add(eye); scene.add(rig);
 
 const hemi = new THREE.HemisphereLight(BIOMES[0].hemiS, BIOMES[0].hemiG, 1.0); scene.add(hemi);
 const sun = new THREE.DirectionalLight(BIOMES[0].sun, BIOMES[0].sunI); sun.position.set(6, 12, 4); scene.add(sun);
@@ -1129,7 +1150,7 @@ function floorTex(i) {
 /* ---- the platform: a grid of 1 m cubes with the current biome's floor material ---- */
 const tileGeo = new THREE.BoxGeometry(0.97, 1, 0.97); tileGeo.translate(0, -0.5, 0);
 const tilesMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-const tiles = new THREE.InstancedMesh(tileGeo, tilesMat, 25 * 25);
+const tiles = new THREE.InstancedMesh(tileGeo, tilesMat, CFG.mapSizes[CFG.mapSizes.length - 1] ** 2);   // room for the biggest map: count above capacity draws nothing
 tiles.frustumCulled = false; scene.add(tiles);
 function rebuildPlatform() {
   const n = mapSize(); setHalf(n / 2);
@@ -1472,6 +1493,7 @@ function fxUpdate(dt) {
   for (const a of fxAttrs) a.needsUpdate = true;
 }
 // what a brick looks like when it appears / is discovered
+const RAINBOW = ['#ff5252', '#ffd54f', '#7dffa0', '#4dd0e1', '#b25cff'];
 const AURA_RATE = [0, 0, 3, 5, 8, 12, 16, 24];                       // aura particles per second by tier (Rare and up)
 function fxSpawnBurst(t, x, z) {
   const tc = TIERS[t.tier].col;
@@ -1599,7 +1621,7 @@ function setPicker(id, px, py) {
   const r = regions.find(q => q.id === id); if (!r) return;
   const u = clamp((px - r.x) / r.w, 0, 1), v = clamp((py - r.y) / r.h, 0, 1);
   if (id === 'armsl') { S.ab.arms = Math.round((AB.armMin + u * (AB.armMax - AB.armMin)) * 20) / 20; loco.reset(); panelDirty = true; return; }
-  if (id === 'reachsl') { S.reach = Math.round((REACH.min + u * (REACH.max - REACH.min)) * 20) / 20; loco.reset(); panelDirty = true; return; }
+  if (id === 'eyesl') { S.eyeF = Math.round((EYE.min + u * (EYE.max - EYE.min)) * 20) / 20; panelDirty = true; return; }
   if (id === 'sv') { Cz.hsv.s = u; Cz.hsv.v = 1 - v; } else Cz.hsv.h = u;
   commitColor(hsv2hex(Cz.hsv.h, Cz.hsv.s, Cz.hsv.v));
 }
@@ -1607,6 +1629,16 @@ function checkDaily() {                                    // the first time you
   const d = todayStr(); if (S.daily === d || !S.tutDone) return;
   S.daily = d; S.money += DAILY_GIFT; S.earned += DAILY_GIFT; panelDirty = true; save();
   announce('Daily gift!', '+$' + fmt(DAILY_GIFT) + '  ·  come back tomorrow', '#ffd54f', 4); sfx('cash', 3);
+}
+// A biome's SET is the bricks that only spawn there (gold dot in the BRICKS tab). Find them all once and the biome pays a cash prize.
+const biomeSet = i => BRICKS.filter(t => t.biome === i);
+const setReward = i => 250 * biomeSet(i).reduce((a, t) => a + t.value, 0);
+function checkSets() {
+  for (let i = 0; i < BIOMES.length; i++) {
+    const set = biomeSet(i); if (!set.length || S.setDone[i] || !set.every(t => disc.has(t.id))) continue;
+    const gain = setReward(i); S.setDone[i] = 1; S.money += gain; S.earned += gain; panelDirty = true; save();
+    announce(`${BIOMES[i].name} set complete!`, '+$' + fmt(gain), '#ffd54f', 4.5); sfx('cash', 5);
+  }
 }
 function drawStats(g) {
   const h = Math.floor(S.playSec / 3600), m = Math.floor(S.playSec / 60) % 60;
@@ -1769,13 +1801,14 @@ function drawPanel() {
     btn('tut', 768, 594, 232, 38, 'REPLAY TUTORIAL', { fill: '#3b4a86', hover: '#5668b8', size: 19, r: 10 });
   } else if (page === 'bricks') {
     g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `bold 28px ${FONT}`; g.fillText(`Brick Index   ${disc.size} / ${BRICKS.length} discovered`, 22, 152);
+    { const all = BIOMES.filter((b, i) => biomeSet(i).length).length; g.textAlign = 'right'; g.fillStyle = '#ffd54f'; g.font = `bold 22px ${FONT}`; g.fillText(`Biome sets ${Object.keys(S.setDone).length} / ${all}`, 1004, 152); }
     BRICKS.forEach((t, i) => {
-      const x = 16 + (i % 14) * 71, y = 174 + Math.floor(i / 14) * 50, id = 'cell:' + i, known = disc.has(i), hov = hoverId === id;
-      g.fillStyle = known ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.35)'; rr(g, x, y, 67, 46, 8); g.fill();
-      if (known) brickIcon(g, t, x, y, 67, 46); else { g.fillStyle = 'rgba(255,255,255,0.22)'; g.font = `bold 26px ${FONT}`; g.textAlign = 'center'; g.fillText('?', x + 33, y + 24); }
-      g.keepColor = true; g.strokeStyle = hexStr(parseInt(TIERS[t.tier].col.slice(1), 16)); g.keepColor = false; g.lineWidth = hov ? 5 : 2.5; rr(g, x, y, 67, 46, 8); g.stroke();
-      if (t.biome !== undefined) { g.fillStyle = '#ffd54f'; g.beginPath(); g.arc(x + 60, y + 7, 5, 0, 7); g.fill(); }        // gold dot = biome exclusive
-      regions.push({ x, y, w: 67, h: 46, id });
+      const x = 12 + (i % 16) * 63, y = 174 + Math.floor(i / 16) * 50, id = 'cell:' + i, known = disc.has(i), hov = hoverId === id;
+      g.fillStyle = known ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.35)'; rr(g, x, y, 60, 46, 8); g.fill();
+      if (known) brickIcon(g, t, x, y, 60, 46); else { g.fillStyle = 'rgba(255,255,255,0.22)'; g.font = `bold 26px ${FONT}`; g.textAlign = 'center'; g.fillText('?', x + 30, y + 24); }
+      g.keepColor = true; g.strokeStyle = hexStr(parseInt(TIERS[t.tier].col.slice(1), 16)); g.keepColor = false; g.lineWidth = hov ? 5 : 2.5; rr(g, x, y, 60, 46, 8); g.stroke();
+      if (t.biome !== undefined) { g.fillStyle = '#ffd54f'; g.beginPath(); g.arc(x + 53, y + 7, 5, 0, 7); g.fill(); }        // gold dot = biome exclusive
+      regions.push({ x, y, w: 60, h: 46, id });
     });
     const hi = hoverId && hoverId.startsWith('cell:') ? +hoverId.slice(5) : -1;
     g.textAlign = 'left'; g.font = `bold 25px ${FONT}`;
@@ -1784,7 +1817,7 @@ function drawPanel() {
       const ex = t.biome !== undefined ? `  ·  only in ${BIOMES[t.biome].name}` : '';
       if (disc.has(hi)) g.fillText(`${t.name}  ·  ${TIERS[t.tier].name}  ·  $${fmt(t.value)}  ·  1 in ${fmtInt(oddsOf(oddsTable(t), hi))}${ex}`, 22, 598);
       else g.fillText(`???  ·  ${TIERS[t.tier].name}${ex}  ·  push one off the edge`, 22, 598);
-    } else { g.fillStyle = '#6f7fb8'; g.font = `21px ${FONT}`; g.fillText('Hold a controller near a brick to see what it is. Border = rarity. Gold dot = only spawns in one biome.', 22, 598); }
+    } else { g.fillStyle = '#6f7fb8'; g.font = `21px ${FONT}`; g.fillText('Hold a controller near a brick to see what it is. Border = rarity. Gold dot = one biome only (a full set pays cash).', 22, 598, 984); }
   } else if (page === 'biomes') {
     BIOMES.forEach((b, i) => {
       const x = 14 + (i % 2) * 502, y = 138 + Math.floor(i / 2) * 88, now = i === curBiome;
@@ -1793,10 +1826,14 @@ function drawPanel() {
       g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `bold 29px ${FONT}`; g.fillText(b.name, x + 82, y + 28);
       g.fillStyle = '#ffd54f'; g.font = `22px ${FONT}`; g.fillText(`Luck x${b.luck.toFixed(2)}   ·   1 in ${fmtInt(biomeOdds(i))}`, x + 82, y + 58);
       if (now) { g.textAlign = 'right'; g.fillStyle = '#7dffa0'; g.font = `bold 22px ${FONT}`; g.fillText('NOW', x + 478, y + 28); }
+      const set = biomeSet(i); if (set.length) {                                  // the set: this biome's own bricks, a cash prize when all are found
+        const got = set.filter(t => disc.has(t.id)).length, done = S.setDone[i];
+        g.textAlign = 'right'; g.fillStyle = done ? '#7dffa0' : '#ffd54f'; g.font = `bold 18px ${FONT}`; g.fillText(done ? 'SET DONE' : `SET ${got}/${set.length}  $${fmt(setReward(i))}`, x + 478, y + 58);
+      }
     });
     g.textAlign = 'left'; g.fillStyle = '#6f7fb8'; g.font = `19px ${FONT}`;
     g.fillText('A new biome is picked at random every 10 minutes (rarer biomes come up less often). Luck boosts Rare+ brick spawns.', 20, 594, 984);
-    g.fillText('Everyone in the same server shares the same biome.', 20, 620);
+    g.fillText('Same biome for everyone in the server. Find all of a biome\'s own bricks (SET) for a cash prize.', 20, 620, 984);
   } else if (page === 'custom') {
     drawCustom(g);
   } else if (page === 'server') {
@@ -1909,7 +1946,7 @@ function activate(id, px, py) {
   if (!id) return;
   const [k, v, v2] = id.split(':');
   audio(); startMusic();
-  if (id === 'sv' || id === 'hue' || id === 'armsl' || id === 'reachsl') { Ui.drag = id; setPicker(id, px, py); return; }
+  if (id === 'sv' || id === 'hue' || id === 'armsl' || id === 'eyesl') { Ui.drag = id; setPicker(id, px, py); return; }
   if (k === 'tab') { page = v; if (v === 'server' && Net.mode === 'solo') Net.keypad = ''; if (v === 'custom') czSync(); sfx('click'); }
   else if (k === 'ab') abilityAction(v, v2);
   else if (k === 'fx') { S.fxLow = !S.fxLow; save(); sfx('click'); }
@@ -2118,11 +2155,11 @@ function matcapTex(kind) {                                       // a painted "b
   }
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return (matcapCache[kind] = t);
 }
-const matCache = {}, glowMats = [];
-function brickMat(t) {
-  if (matCache[t.id]) return matCache[t.id];
-  const map = makeTex(t.c1, t.c2, t.pat); let m;
-  switch (t.fin) {
+const matCache = {}, glowMats = [], rainbowMats = [];
+function brickMat(t, v = 0) {                                       // v = variant: 1 Shiny (cold sheen), 2 Golden (gold finish), 3 Rainbow (holo finish, colour cycles)
+  const key = v ? t.id + 'v' + v : t.id; if (matCache[key]) return matCache[key];
+  const map = makeTex(t.c1, t.c2, t.pat), fin = v === 2 ? 'gold' : v === 3 ? 'holo' : t.fin; let m;
+  switch (fin) {
     case 'gloss': m = new THREE.MeshPhongMaterial({ map, shininess: 90, specular: 0x888888 }); break;
     case 'metal': m = new THREE.MeshPhongMaterial({ map, color: 0xd0d0d0, shininess: 140, specular: 0xffffff }); break;
     case 'glow': m = new THREE.MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.9 }); glowMats.push({ m, base: 0.9, ph: t.id * 0.7 }); break;
@@ -2137,39 +2174,52 @@ function brickMat(t) {
     case 'stone': m = new THREE.MeshPhongMaterial({ map, bumpMap: makeTex('#808080', '#202020', 'grit'), bumpScale: 1.6, shininess: 6 }); break;
     default: m = new THREE.MeshLambertMaterial({ map });
   }
-  return (matCache[t.id] = m);
+  if (v === 1 && m.emissive && fin !== 'glow' && fin !== 'lava') { m.emissive.set(0x9fdcff); m.emissiveIntensity = 0.35; }
+  if (v === 3) rainbowMats.push(m);
+  return (matCache[key] = m);
 }
 let spawnT = 0, waveLeft = 0, waveT = 0;
 function spawnBrick() {
   if (bricks.length >= brickCap()) return false;
-  const t = pickFromTable(spawnTable), half = World.half, margin = 0.9, hw = t.w / 2, hd = t.d / 2;
+  const t = pickFromTable(spawnTable), v = rollVariant(), half = World.half, margin = 0.9, hw = t.w / 2, hd = t.d / 2;
   let x = 0, z = 0, ok = false;
   for (let k = 0; k < 14 && !ok; k++) {
     x = (Math.random() * 2 - 1) * (half - margin - hw); z = (Math.random() * 2 - 1) * (half - margin - hd); ok = true;
     for (const b of bricks) if (Math.abs(b.x - x) < b.hw + hw + 0.04 && Math.abs(b.z - z) < b.hd + hd + 0.04) { ok = false; break; }
   }
   if (!ok) return false;
-  const mesh = new THREE.Mesh(shapeGeo(t.shape), brickMat(t));
+  const mesh = new THREE.Mesh(shapeGeo(t.shape), brickMat(t, v));
   mesh.scale.set(0.01, 0.01, 0.01); mesh.position.set(x, 0, z); scene.add(mesh);
-  bricks.push({ type: t, mesh, x, z, y: 0, vx: 0, vz: 0, vy: 0, hw, hd, h: t.h, m: TIERS[t.tier].m, fall: false, edge: false, th: 0, wt: 0, wy: 0, ry: 0, age: 0, tiltAxis: 'x', tiltDir: 1, hand: null, trailT: 0, auraT: Math.random() * 0.3 });
+  bricks.push({ type: t, v, mesh, x, z, y: 0, vx: 0, vz: 0, vy: 0, hw, hd, h: t.h, m: TIERS[t.tier].m, fall: false, edge: false, th: 0, wt: 0, wy: 0, ry: 0, age: 0, tiltAxis: 'x', tiltDir: 1, hand: null, trailT: 0, auraT: Math.random() * 0.3 });
   fxSpawnBurst(t, x, z);
-  if (t.tier >= 5) {        // Mythic, Divine and Cosmic bricks are announced with their real odds under the current biome luck
-    announce(`${TIERS[t.tier].name} brick has spawned!`, `${t.name}  ·  1 in ${fmtInt(oddsOf(spawnTable, t.id))}`, TIERS[t.tier].col, 5.5);
-    sfx('rare', t.tier); hapticBoth(t.tier - 2);
-  } else if (t.tier === 4) sfx('sting', 3);
+  if (isBig(t, v)) { rareAlert(null, t, v); netSendRare(t, v); sfx('rare', t.tier); hapticBoth(Math.max(3, t.tier - 2)); }
+  else if (t.tier === 4 || v === 2) sfx('sting', 3);
   return true;
 }
+// Mythic, Divine and Cosmic bricks (and Rainbow ones) are announced to the whole server, with the name of the player they spawned for.
+const isBig = (t, v) => t.tier >= 5 || v === 3;
+function rareAlert(pl, t, v) {                                        // pl = the player it spawned for (null = you)
+  const who = pl ? pl.name : 'you';
+  announce(`${v ? 'Rainbow' : TIERS[t.tier].name} brick spawned for ${who}!`, v ? `${t.name}  ·  ${TIERS[t.tier].name}  ·  x${varMult(v)} money` : `${t.name}  ·  1 in ${fmtInt(oddsOf(spawnTable, t.id))}`, v ? VARIANTS[v].col : TIERS[t.tier].col, pl ? 3.5 : 5.5);
+}
+const cleanRare = m => { const b = m && Number.isInteger(m.b) ? BRICKS[m.b] : null, v = m ? m.v | 0 : 0; return b && v >= 0 && v <= 3 && isBig(b, v) ? { b: m.b, v } : null; };
+function netSendRare(t, v) {
+  if (Net.mode === 'solo' || Net.busy) return; const msg = { t: 'rare', id: Net.myId, b: t.id, v };
+  if (Net.role === 'host') broadcast(msg); else if (Net.conn) safeSend(Net.conn, msg);
+}
+let rareShownAt = -1e9;
+function netRare(pl, r) { const now = performance.now(); if (!pl || now - rareShownAt < 6000) return; rareShownAt = now; rareAlert(pl, BRICKS[r.b], r.v); }     // one banner every 6 s at most
 
 /* ===================== BRICK NAME LABELS ===================== */
 // The nearest bricks show their name and rarity floating above them (textures are cached per brick type, sprites are pooled).
 const LBL_N = 24, lblTex = new Map(), lblPool = [];
-function lblTexFor(t) {
-  let tx = lblTex.get(t.id); if (tx) return tx;
+function lblTexFor(t, v = 0) {
+  const key = v ? t.id + 'v' + v : t.id; let tx = lblTex.get(key); if (tx) return tx;
   const cv = document.createElement('canvas'); cv.width = 384; cv.height = 112; const g = cv.getContext('2d');
   g.fillStyle = 'rgba(10,16,36,0.78)'; rr(g, 4, 4, 376, 104, 26); g.fill(); g.strokeStyle = TIERS[t.tier].col; g.lineWidth = 5; rr(g, 4, 4, 376, 104, 26); g.stroke();
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.font = 'bold 40px system-ui, sans-serif'; g.fillText(t.name, 192, 42, 352);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.font = 'bold 40px system-ui, sans-serif'; g.fillText(varName(v, t.name), 192, 42, 352);
   g.fillStyle = TIERS[t.tier].col; g.font = 'bold 32px system-ui, sans-serif'; g.fillText(TIERS[t.tier].name.toUpperCase(), 192, 80);
-  tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; lblTex.set(t.id, tx); return tx;
+  tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; lblTex.set(key, tx); return tx;
 }
 for (let i = 0; i < LBL_N; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, fog: false, depthTest: false })); sp.renderOrder = 900; sp.visible = false; scene.add(sp); lblPool.push(sp); }
 const _lc = [];
@@ -2180,7 +2230,7 @@ function updateLabels() {
   for (let i = 0; i < LBL_N; i++) {
     const sp = lblPool[i], e = i < gfx().lbl && S.ui ? _lc[i] : null; if (!e) { sp.visible = false; continue; }
     const b = e[1], d = Math.sqrt(e[0]), k = 0.5 * clamp(d / 2.6, 1, 3.4);
-    sp.material.map = lblTexFor(b.type); sp.material.needsUpdate = true;
+    sp.material.map = lblTexFor(b.type, b.v); sp.material.needsUpdate = true;
     sp.position.set(b.x, b.h + 0.3 * k + 0.1, b.z); sp.scale.set(k * 1.5, k * 0.44, 1); sp.visible = true;
   }
 }
@@ -2273,7 +2323,7 @@ function placeChBoard() {          // a small standing sign ON the platform, rig
 // Next to the challenge board. Every update: bump VERSION and add an entry at the TOP of CHANGELOG (newest first). Keep each line short.
 const VERSION = '2.3.0';
 const CHANGELOG = [
-  { v: '2.3.0', date: '2026-12-17', notes: ['Hand reach slider in Settings (default x1.8, touch the floor without bending)', '2 more levels for every upgrade (map up to 35x35)', 'New STATS tab', 'Daily gift: $100K once a day', 'New ABILITIES tab ($750M each, toggle on/off)', 'RGB fur: your fur cycles colours', 'Long arms with a x1 to x2.5 slider', 'Player push: shove other players', 'Fixed sinking into the floor on load-in', 'Solid body: hands can no longer pull you down through the floor', 'Island trees, rocks and more have textures'] },
+  { v: '2.3.0', date: '2026-12-19', notes: ['10 new biome bricks (118 in all)', 'Shiny, Golden and Rainbow bricks pay x2, x5, x20', 'Each rarity has its own hit sound', 'Big spawns show whose platform they appeared on', 'Biome sets: find a biome\'s own bricks for cash', 'New ABILITIES tab ($750M each): RGB fur, long arms, player push', 'Eye height setting (default 50%): hands reach the floor', '2 more levels for every upgrade (map up to 35x35)', 'Fixed: the map went invisible after expanding', 'New STATS tab and a $100K daily gift', 'Fixed sinking into the floor, solid body, island prop textures'] },,
   { v: '2.2.0', date: '2026-12-15', notes: ['New SETTINGS tab: effects, music, mic, camera sharing', '6 graphics levels: Ultra Low to MAX (glow, shadows, sparkles)', 'Black and white menu and boards', 'The menu is now a board left of the challenge board', 'Tap the menu with a controller tip to click (no trigger)', 'Menu cursor shows where you tap', 'Movement now uses the official Gorilla Tag locomotion script (Another Axiom, MIT); height calibration removed', 'Smaller ape', 'Island trees, rocks, cacti and mushrooms have textures too', 'Fixed sinking into the floor when a controller starts tracking late', 'New floor textures for all 10 biomes', 'Cleaner start screen'] },
   { v: '2.1.0', short: 'Handheld camera, new menu design, new ape model, size picker' },
   { v: '2.0.0', short: 'Ape Collectors: new name, ape player, voice chat, biomes' },
@@ -2358,7 +2408,7 @@ function applyGrowth() {
 }
 
 // your hands are the ape's hands (see updateLocalApe); only the controller grips need to be in the scene graph
-for (let i = 0; i < 2; i++) rig.add(renderer.xr.getControllerGrip(i));
+for (let i = 0; i < 2; i++) eye.add(renderer.xr.getControllerGrip(i));
 
 /* ---- cosmetics: hit effects, trails (yours) and headwear (seen by other players) ---- */
 const DEF_FX = '#ffd54f';                                      // the effect colour until you pick your own
@@ -2424,7 +2474,7 @@ function spawnPoint() { return Math.min(3, World.half - 1); }
 renderer.xr.addEventListener('sessionstart', () => {
   audio(); startMusic(); voiceStart();
   { const iv = document.getElementById('intro'); if (iv) iv.style.display = 'none'; }
-  checkDaily();
+  checkDaily(); checkSets();
   rig.position.set(0, 0, spawnPoint()); loco.reset();
   const session = renderer.xr.getSession();
   session.addEventListener('selectstart', onSelect);
@@ -2432,7 +2482,7 @@ renderer.xr.addEventListener('sessionstart', () => {
 });
 renderer.xr.addEventListener('sessionend', () => {
   applyGrowth(); tutModeChanged(); camDespawn(true);
-  rig.position.set(0, 0, 0); loco.reset();
+  rig.position.set(0, 0, 0); eyeOff = standY = 0; eye.position.y = 0; loco.reset();
   pushers.left.active = pushers.right.active = false; pushers.left.valid = pushers.right.valid = false;   // no ghost hands left in the arena
   for (const l of lasers) l.visible = false; for (const d of laserDots) d.visible = false;
   { const iv = document.getElementById('intro'); if (iv) iv.style.display = ''; }
@@ -2472,7 +2522,15 @@ function tapClick(i, r) {
 }
 
 const _fw = new THREE.Vector3();
-function armPt(out, p, G) { const k = armK(); out.set(headLocal.x + (p.x * G - headLocal.x) * k, headLocal.y + (p.y * G - headLocal.y) * k, headLocal.z + (p.z * G - headLocal.z) * k); }   // long arms: the hand is pushed further out from the head
+function armPt(out, p, G) { const k = armK(); out.set(headLocal.x + (p.x * G - headLocal.x) * k, headLocal.y + ((p.y - eyeOff) * G - headLocal.y) * k, headLocal.z + (p.z * G - headLocal.z) * k); }   // long arms: the hand is pushed further out from the head
+/* ---- eye height: your virtual eyes sit at S.eyeF of your real standing height (the highest your head got this session), and your whole body shifts down with them ---- */
+let eyeOff = 0, standY = 0;
+function eyeTick(rawY) {
+  if (rawY > standY && rawY < 2.2) standY = rawY;                                   // shortcut: the max never shrinks, a real-life jump nudges it up a little
+  const want = standY < 1 ? 0 : (1 - S.eyeF) * standY;                              // (not standing yet: no shift)
+  if (Math.abs(want - eyeOff) < 0.02) return;
+  eyeOff = want; eye.position.y = -eyeOff; loco.reset();                            // a jump in height must not count as a swing
+}
 let poseT = 0;
 function vrFrame(dt, frame) {
   const ref = renderer.xr.getReferenceSpace(), session = renderer.xr.getSession();
@@ -2480,7 +2538,8 @@ function vrFrame(dt, frame) {
   const vp = frame.getViewerPose(ref); if (!vp) return;
   const hp = vp.transform.position, ho = vp.transform.orientation;
   const G = vrG();
-  headLocal.set(hp.x * G, hp.y * G, hp.z * G);
+  eyeTick(hp.y);
+  headLocal.set(hp.x * G, (hp.y - eyeOff) * G, hp.z * G);
   if (ho) headQuat.set(ho.x, ho.y, ho.z, ho.w);
   for (const s of SIDES) { hands[s].tracked = false; hands[s].rayOk = false; }
   for (const src of session.inputSources) {
@@ -2657,6 +2716,7 @@ function hostData(conn, m) {
   if (m.t === 'pose') { const po = cleanPose(m); if (po) { applyPose(pl, po); broadcast(Object.assign({ t: 'pose', id: pid }, po), pid); } }
   else if (m.t === 'stats') { Object.assign(pl, cleanStats(m)); if (typeof m.name === 'string') pl.name = cleanName(m.name); broadcast(Object.assign({ t: 'stats', id: pid, name: pl.name }, cleanStats(m)), pid); panelDirty = true; }
   else if (m.t === 'hit') { const h = cleanHit(m); if (h) { applyHit(pl, h); broadcast(Object.assign({ t: 'hit', id: pid }, h), pid); } }
+  else if (m.t === 'rare') { const r = cleanRare(m); if (r) { netRare(pl, r); broadcast({ t: 'rare', id: pid, b: r.b, v: r.v }, pid); } }
   else if (m.t === 'push') {
     const to = Math.floor(cleanNum(m.to, 0, NET.MAX - 1, -1)), v = cleanPush(m.v); if (!v || to === pid) return;
     if (to === 0) applyPush(pl, v); else { const c = Net.conns.get(to); if (c) safeSend(c, { t: 'push', id: pid, to, v }); }       // the host passes it on to the one player it is for
@@ -2689,6 +2749,7 @@ function clientData(m) {
   if (m.t === 'pose') { const pl = Net.players.get(rid), po = cleanPose(m); if (pl && po) applyPose(pl, po); }
   else if (m.t === 'stats') { const pl = Net.players.get(rid); if (pl) { Object.assign(pl, cleanStats(m)); if (typeof m.name === 'string') pl.name = cleanName(m.name); panelDirty = true; } }
   else if (m.t === 'hit') { const pl = Net.players.get(rid), h = cleanHit(m); if (pl && h) applyHit(pl, h); }
+  else if (m.t === 'rare') { const r = cleanRare(m); if (r) netRare(Net.players.get(rid), r); }
   else if (m.t === 'push') { const v = cleanPush(m.v); if (v && Math.floor(+m.to) === Net.myId) applyPush(Net.players.get(rid), v); }
   else if (m.t === 'join') { const info = cleanInfo(m.p), jid = Math.floor(cleanNum(m.p && m.p.id, 1, NET.MAX - 1, -1)); if (jid >= 1 && jid !== Net.myId && Net.players.size < NET.MAX - 1) { Net.players.set(jid, newPlayer(jid, info)); announce(`${info.name} joined`, `${Net.count()}/${NET.MAX} players`, info.color, 2.5); panelDirty = true; } }
   else if (m.t === 'leave') { const pl = Net.players.get(rid); if (pl) { removeAvatar(pl); voiceDrop(pl.pe); Net.players.delete(rid); announce(`${pl.name} left`, `${Net.count()}/${NET.MAX} players`, '#ffffff', 2.5); panelDirty = true; } }
@@ -2982,12 +3043,12 @@ function drawSettings(g) {
   btn('mic', 512, 176, 232, 52, Voice.status.toUpperCase(), { fill: mic ? '#2a8f6a' : '#555d7e', hover: '#7a85b0', size: 20, r: 12 });
   btn('cam:share', 754, 176, 246, 52, Cam.share ? 'OTHERS SEE CAMERA: ON' : 'OTHERS SEE CAMERA: OFF', { fill: Cam.share ? '#2a8f6a' : '#555d7e', hover: Cam.share ? '#4fd1a5' : '#7a85b0', size: 17, r: 12 });
   btn('ui', 28, 238, 472, 50, S.ui ? 'BRICK NAMES AND $ POPUPS: ON' : 'BRICK NAMES AND $ POPUPS: OFF', { fill: S.ui ? '#2a8f6a' : '#555d7e', hover: S.ui ? '#4fd1a5' : '#7a85b0', size: 19, r: 12 });
-  { const x0 = 700, w = 250, t = (S.reach - REACH.min) / (REACH.max - REACH.min), act = S.ab.on.arms;       // hand reach slider (the LONG ARMS ability takes over while it is on)
-    g.textAlign = 'left'; g.fillStyle = act ? '#6f7fb8' : '#fff'; g.font = `bold 21px ${FONT}`; g.fillText('HAND REACH  x' + S.reach.toFixed(2).replace(/0$/, ''), 520, 252);
-    g.fillStyle = 'rgba(255,255,255,0.15)'; rr(g, x0, 248, w, 10, 5); g.fill(); g.fillStyle = act ? '#555d7e' : '#7a90ff'; rr(g, x0, 248, w * t, 10, 5); g.fill();
-    g.fillStyle = act ? '#8a93b8' : '#fff'; g.beginPath(); g.arc(x0 + w * t, 253, 14, 0, 7); g.fill();
-    g.fillStyle = '#9fb0e8'; g.font = `16px ${FONT}`; g.fillText(act ? 'LONG ARMS is on (it sets your reach)' : 'Higher = reach the floor without bending', 520, 282);
-    regions.push({ x: x0 - 14, y: 236, w: w + 28, h: 34, id: 'reachsl' }); }
+  { const x0 = 740, w = 230, t = (S.eyeF - EYE.min) / (EYE.max - EYE.min);       // eye height slider
+    g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `bold 21px ${FONT}`; g.fillText('EYE HEIGHT  ' + Math.round(S.eyeF * 100) + '%', 520, 252);
+    g.fillStyle = 'rgba(255,255,255,0.15)'; rr(g, x0, 248, w, 10, 5); g.fill(); g.fillStyle = '#7a90ff'; rr(g, x0, 248, w * t, 10, 5); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(x0 + w * t, 253, 14, 0, 7); g.fill();
+    g.fillStyle = '#9fb0e8'; g.font = `16px ${FONT}`; g.fillText('Lower = your hands reach the floor without bending', 520, 282);
+    regions.push({ x: x0 - 14, y: 236, w: w + 28, h: 34, id: 'eyesl' }); }
   card(g, 14, 308, 996, 236, 18);
   g.textAlign = 'left'; g.fillStyle = '#fff'; g.font = `bold 26px ${FONT}`; g.fillText('Graphics', 34, 330);
   GFX_NAMES.forEach((n, i) => btn('gfx:' + i, 28 + i * 162, 350, 156, 56, n, { fill: S.gfx === i ? '#5a6bff' : '#2b3566', hover: '#7a90ff', size: n.length > 8 ? 19 : 22, r: 12 }));
@@ -3193,20 +3254,20 @@ function gameFrame(dt) {
   const fell = stepBricks(bricks, dt, World.half, act, (b, p) => {
     if (p === pushers.left) { haptic('left', 0.35, 20); b.hand = 'left'; } else if (p === pushers.right) { haptic('right', 0.35, 20); b.hand = 'right'; }
     const nowH = performance.now();
-    if (!b.hitSnd || nowH - b.hitSnd > 120) { b.hitSnd = nowH; sfx('hit'); }
+    if (!b.hitSnd || nowH - b.hitSnd > 120) { b.hitSnd = nowH; sfx('hit', b.type.tier); }
     if (!p.fxT || nowH - p.fxT > 70) { p.fxT = nowH; cosHit(p.x, p.y, p.z); }
   });
   for (const b of fell) {
     const t = b.type;
     combo.n = combo.n > 0 && combo.t <= CFG.comboWindow ? combo.n + 1 : 1; combo.t = 0;
-    const gain = Math.max(1, Math.floor(t.value * CFG.moneyMult(S.lvl.mult) * comboMult(combo.n)));
+    const gain = Math.max(1, Math.floor(t.value * varMult(b.v) * CFG.moneyMult(S.lvl.mult) * comboMult(combo.n)));
     S.money += gain; S.earned += gain; S.pushed++; panelDirty = true;
     const isNew = !disc.has(t.id);
     if (isNew) {
-      disc.add(t.id); fxDiscover(t, b.x, b.z); sfx('discover');
+      disc.add(t.id); fxDiscover(t, b.x, b.z); sfx('discover'); checkSets();
       if (t.tier >= 4) announce('NEW BRICK DISCOVERED!', `${t.name}  ·  ${TIERS[t.tier].name}  ·  ${disc.size}/${BRICKS.length}`, TIERS[t.tier].col, 4.5);     // banners only for Legendary and above
     }
-    popup('+$' + fmt(gain), isNew ? `NEW!  ${t.name}` : combo.n > 1 ? `${t.name}  ·  combo x${combo.n}` : t.name, TIERS[t.tier].col, b.x, 1.0 + b.h, b.z, 1 + t.tier * 0.12);
+    popup('+$' + fmt(gain), isNew ? `NEW!  ${varName(b.v, t.name)}` : combo.n > 1 ? `${varName(b.v, t.name)}  ·  combo x${combo.n}` : varName(b.v, t.name), TIERS[t.tier].col, b.x, 1.0 + b.h, b.z, 1 + t.tier * 0.12);
     sfx('cash', t.tier);
     if (t.tier >= 2) sfx('sting', t.tier);
     if (b.hand) hapticPlay(b.hand, t.tier);
@@ -3231,10 +3292,10 @@ function gameFrame(dt) {
       b.trailT -= dt; if (b.trailT <= 0) { b.trailT = 0.03 / qq; fxEmit(b.x, b.y + ty.h * 0.5, b.z, (Math.random() - 0.5) * 0.4, 0.2, (Math.random() - 0.5) * 0.4, 0.55, 0.12, 0.0, rgbOf(Math.random() < 0.5 ? ty.c1 : TIERS[ty.tier].col), 0.8, ty.tier >= 4 ? 3 : 0, 0, 0.8); }
     } else if (b.age >= 0.35) {
       if (Math.hypot(b.vx, b.vz) > 1.0) { b.trailT -= dt; if (b.trailT <= 0) { b.trailT = 0.05 / qq; fxEmit(b.x, ty.h * 0.3, b.z, 0, 0.12, 0, 0.4, 0.13 + ty.w * 0.1, 0.0, rgbOf(ty.c1), 0.45, 0, 0, 1.5); } }
-      const rate = AURA_RATE[ty.tier];
+      const rate = Math.max(AURA_RATE[ty.tier], b.v ? 4 : 0);
       if (rate) {
         b.auraT -= dt;
-        if (b.auraT <= 0) { b.auraT = (0.6 + Math.random() * 0.8) / (rate * qq); fxEmit(b.x + (Math.random() - 0.5) * ty.w, 0.05 + Math.random() * ty.h, b.z + (Math.random() - 0.5) * ty.d, 0, 0.3 + Math.random() * 0.3, 0, 1.0 + Math.random() * 0.5, 0.05 + ty.tier * 0.01, 0.0, rgbOf(Math.random() < 0.5 ? TIERS[ty.tier].col : ty.c2), 0.9, ty.tier >= 4 ? 3 : 0, 0, 0.3); }
+        if (b.auraT <= 0) { b.auraT = (0.6 + Math.random() * 0.8) / (rate * qq); fxEmit(b.x + (Math.random() - 0.5) * ty.w, 0.05 + Math.random() * ty.h, b.z + (Math.random() - 0.5) * ty.d, 0, 0.3 + Math.random() * 0.3, 0, 1.0 + Math.random() * 0.5, 0.05 + ty.tier * 0.01, 0.0, rgbOf(Math.random() < 0.5 ? (b.v === 3 ? RAINBOW[(Math.random() * 5) | 0] : b.v ? VARIANTS[b.v].col : TIERS[ty.tier].col) : ty.c2), 0.9, ty.tier >= 4 || b.v ? 3 : 0, 0, 0.3); }
       }
     }
   }
@@ -3243,6 +3304,7 @@ function gameFrame(dt) {
   Fx.q = fxQuality(); fxUpdate(dt);
   const tNow = performance.now() / 1000;
   for (const gm of glowMats) gm.m.emissiveIntensity = gm.base * (gfx().bloom ? 1.6 : 1) * (0.8 + 0.25 * Math.sin(tNow * 2 + gm.ph));
+  for (const m of rainbowMats) m.color.setHSL((tNow * 0.25) % 1, 0.85, 0.72);
   // challenges: roll over at midnight, keep the board fresh
   chCheckT += dt; if (chCheckT > 1) { chCheckT = 0; rollChallenges(); chDirty = true; }
   if (chDirty && performance.now() - chLastDraw > 250) drawChBoard();
