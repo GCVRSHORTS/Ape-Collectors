@@ -20,6 +20,11 @@
 </script>
 </head>
 <body>
+  <script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/Ape-Collectors/sw.js');
+  }
+</script>
 <div id="intro"><h1>APE COLLECTORS</h1><div id="vrstat"></div></div></div>
 <script type="module">
 import * as THREE from 'three';
