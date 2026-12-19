@@ -2,6 +2,7 @@
   "background_color": "#ffffff",
   "dir": "ltr",
   "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
   "name": "Ape Collectors VR",
   "orientation": "landscape",
   "scope": "/Ape-Collectors/",
