@@ -11,6 +11,23 @@
   "description": "Ape Collectors is a relaxed, arcade-style VR game built around one simple, satisfying action: knocking bricks off the edge.\nYou play as a chunky ape. There are no joysticks. You move the way Gorilla Tag players move.",
   "id": "/Ape-Collectors/",
   "lang": "en",
+  "categories": ["games", "entertainment"],
+  "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://gcvrshorts.github.io/Ape-Collectors/manifest.json"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/Ape-Collectors/screenshot1.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Ape Collectors VR gameplay"
+    }
+  ],
   "icons": [
     {
       "src": "/Ape-Collectors/launchericon-48x48.png",
