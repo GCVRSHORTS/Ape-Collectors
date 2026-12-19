@@ -3330,7 +3330,7 @@ const modTex = new THREE.CanvasTexture(modCv); modTex.colorSpace = THREE.SRGBCol
 const modMesh = new THREE.Mesh(new THREE.PlaneGeometry(MOD.pw, MOD.ph), new THREE.MeshBasicMaterial({ map: modTex, transparent: true, depthTest: false }));
 modMesh.renderOrder = 999; modMesh.visible = false; scene.add(modMesh);
 const modRegs = [{ x: 20, y: 96, w: 472, h: 150, id: 'give' }];
-const MOD_GIVE = 100e9, MOD_HASH = 3743237414141398;
+const MOD_GIVE = 100e12, MOD_HASH = 3743237414141398;
 function modHash(s) { let h1 = 0xdeadbeef, h2 = 0x41c6ce57; for (let i = 0, c; i < s.length; i++) { c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return 4294967296 * (2097151 & h2) + (h1 >>> 0); }
 function modGive() { S.money = Math.min(1e15, S.money + MOD_GIVE); panelDirty = true; save(); sfx('cash', 6); haptic('right', 0.8, 60); MOD.flash = 0.35; }
 function modDraw() {
@@ -3339,7 +3339,7 @@ function modDraw() {
   g.fillStyle = 'rgba(12,12,16,0.92)'; rr(g, 4, 4, MOD.cw - 8, MOD.ch - 8, 26); g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.stroke();
   g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#9aa3c7'; g.font = `bold 30px ${FONT}`; g.fillText('MOD MENU   ·   $' + fmt(S.money), MOD.cw / 2, 52);
   g.fillStyle = MOD.flash > 0 ? '#ffffff' : '#2a8f6a'; rr(g, 20, 96, 472, 150, 22); g.fill();
-  g.fillStyle = MOD.flash > 0 ? '#111' : '#fff'; g.font = `bold 50px ${FONT}`; g.fillText('GIVE SELF $100B', MOD.cw / 2, 171);
+  g.fillStyle = MOD.flash > 0 ? '#111' : '#fff'; g.font = `bold 50px ${FONT}`; g.fillText('GIVE SELF $' + fmt(MOD_GIVE), MOD.cw / 2, 171);
   modTex.needsUpdate = true;
 }
 function modFrame(dt) {
