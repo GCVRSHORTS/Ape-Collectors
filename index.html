@@ -69,13 +69,23 @@ const setGS = g => { GS = g > 0 ? g : 1; };
 
 /* ----------------------------- THE WORLD ---------------------------- */
 // Locomotion surface = one box: the cube platform (top face at y = 0).
-const World = { half: 5, min: new V(-5, -1, -5), max: new V(5, 0, 5) };
+const World = { half: 5, min: new V(-5, -1, -5), max: new V(5, 0, 5), isles: [] };   // isles: stepping-stone slabs, same top height
 function setHalf(h) { World.half = h; World.min.set(-h, -1, -h); World.max.set(h, 0, h); }
 
 const _cp = new V(), _n = new V();
 // Swept sphere vs the platform box. Writes {t (0..1), normal, point(closest point on the real box)}
-function sweepSphereBox(s, r, d, out) {
-  const lo = World.min, hi = World.max;
+const _sb = { t: 0, point: new V(), normal: new V() };
+function sweepSphereBox(s, r, d, out) {                 // the platform and every island: nearest hit wins
+  let hit = sweepBox(World.min, World.max, s, r, d, out);
+  for (const b of World.isles) if (sweepBox(b.min, b.max, s, r, d, _sb) && (!hit || _sb.t < out.t)) { out.t = _sb.t; out.point.copy(_sb.point); out.normal.copy(_sb.normal); hit = true; }
+  return hit;
+}
+function onFloor(x, z) {                                // is (x, z) over the platform or an island?
+  const h = World.half + 0.1; if (Math.abs(x) <= h && Math.abs(z) <= h) return true;
+  for (const b of World.isles) if (x >= b.min.x - 0.1 && x <= b.max.x + 0.1 && z >= b.min.z - 0.1 && z <= b.max.z + 0.1) return true;
+  return false;
+}
+function sweepBox(lo, hi, s, r, d, out) {
   const minx = lo.x - r, miny = lo.y - r, minz = lo.z - r, maxx = hi.x + r, maxy = hi.y + r, maxz = hi.z + r;
   if (s.x > minx && s.x < maxx && s.y > miny && s.y < maxy && s.z > minz && s.z < maxz) {
     // already touching / inside: push out along the shortest way
@@ -202,8 +212,7 @@ class Locomotion {
     this.v.y -= GRAVITY * GS * dt;
     rig.addScaledVector(this.v, dt);
     this.grounded = false;
-    const hh = World.half + 0.1;
-    if (Math.abs(rig.x) <= hh && Math.abs(rig.z) <= hh && rig.y < 0 && rig.y > -0.6 * GS) {
+    if (onFloor(rig.x, rig.z) && rig.y < 0 && rig.y > -0.6 * GS) {
       rig.y = 0; if (this.v.y < 0) this.v.y = 0; this.grounded = true;
       const f = Math.exp(-8 * dt); this.v.x *= f; this.v.z *= f;   // ground friction
     }
@@ -246,7 +255,7 @@ class Locomotion {
     }
     if (_rbm.lengthSq() > 0) rig.add(_rbm);
     // the body is solid: hands pushing or pinned on the floor can pull you down, but never through it (feet stay on the platform top)
-    if (y0 > -0.05 * GS && rig.y < 0 && Math.abs(rig.x) <= hh && Math.abs(rig.z) <= hh) { rig.y = 0; if (this.v.y < 0) this.v.y = 0; this.grounded = true; }
+    if (y0 > -0.05 * GS && rig.y < 0 && onFloor(rig.x, rig.z)) { rig.y = 0; if (this.v.y < 0) this.v.y = 0; this.grounded = true; }
     headW = _hw.copy(headLocal).add(rig);
     this.lastHead.copy(headW);
     // ---- final hand positions (the "followers") ----
@@ -1140,6 +1149,39 @@ const tileGeo = new THREE.BoxGeometry(0.97, 1, 0.97); tileGeo.translate(0, -0.5,
 const tilesMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
 const tiles = new THREE.InstancedMesh(tileGeo, tilesMat, CFG.mapSizes[CFG.mapSizes.length - 1] ** 2);   // room for the biggest map: count above capacity draws nothing
 tiles.frustumCulled = false; scene.add(tiles);
+// ---- stepping stones: three square slabs just off the platform, same height and solid like it; in some biomes each holds a $1,000 coin ----
+const ISL = { half: 1.5, gap: 2.5, grp: new THREE.Group(), top: new THREE.BoxGeometry(3, 0.5, 3), rock: new THREE.ConeGeometry(2.12, 3, 4), mats: {}, coins: [] };
+scene.add(ISL.grp);
+const COIN_BIOMES = [1, 4, 6, 8, 10], COIN_VALUE = 1000, COIN_RESPAWN = 90;          // Beach, Jungle, Candy Land, Crystal Caves, Cloud Kingdom
+const coinGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.07, 18), coinMat = new THREE.MeshBasicMaterial({ color: 0xffd54f });
+function placeIslands() {
+  ISL.grp.clear();
+  World.isles.length = 0; ISL.coins = [];
+  const bi = curBiome, d = World.half + ISL.gap + ISL.half; ISL.mats[bi] = ISL.mats[bi] || [isleMat(bi, 0xffffff), isleMat(bi, 0x9a9a9a)];
+  for (const [dx, dz] of [[1, 0], [0, -1], [0, 1]]) {                                // east, north, south (the menu board stands on the west side)
+    const x = dx * d, z = dz * d, g = new THREE.Group(); g.position.set(x, 0, z);
+    const top = new THREE.Mesh(ISL.top, ISL.mats[bi][0]); top.position.y = -0.25; g.add(top);
+    const rock = new THREE.Mesh(ISL.rock, ISL.mats[bi][1]); rock.position.y = -2; rock.rotation.set(Math.PI, Math.PI / 4, 0); g.add(rock);
+    if (COIN_BIOMES.includes(bi)) { const c = new THREE.Group(), m = new THREE.Mesh(coinGeo, coinMat); m.rotation.x = Math.PI / 2; c.add(m); g.add(c); ISL.coins.push({ g: c, x, z, wait: 0 }); }
+    ISL.grp.add(g); World.isles.push({ min: new V(x - ISL.half, -1, z - ISL.half), max: new V(x + ISL.half, 0, z + ISL.half) });
+  }
+}
+const _cw = new THREE.Vector3();
+function coinsUpdate(dt, t) {
+  const G = vrG(), live = renderer.xr.isPresenting;
+  for (const c of ISL.coins) {
+    if (c.wait > 0) { c.wait -= dt; c.g.visible = c.wait <= 0; if (!c.g.visible) continue; }
+    c.g.scale.set(G, G, G); c.g.position.set(0, (1.0 + Math.sin(t * 2 + c.x) * 0.08) * G, 0); c.g.rotation.y = t * 2.5;
+    if (!live) continue;
+    const wx = c.x, wy = c.g.position.y, wz = c.z, R2 = (0.5 * G) * (0.5 * G);
+    let got = headWorld.distanceToSquared(_cw.set(wx, wy, wz)) < R2;
+    for (let i = 0; i < 2 && !got; i++) if (hands[SIDES[i]].tracked) got = _cw.copy(hands[SIDES[i]].local).add(rig.position).distanceToSquared(_t2c.set(wx, wy, wz)) < R2;
+    if (!got) continue;
+    c.wait = COIN_RESPAWN; c.g.visible = false; S.money = Math.min(1e15, S.money + COIN_VALUE); S.earned += COIN_VALUE; panelDirty = true; save();
+    sfx('cash', 1); haptic('right', 0.5, 40); fxBurst(wx, wy, wz, 14, ['#ffd54f', '#fff3a0', '#ffb300'], 2.2, 0.9, 0.12, 0, 6, 3); popup('+$' + fmt(COIN_VALUE), 'coin', '#ffd54f', wx, wy + 0.5, wz, 0.8);
+  }
+}
+const _t2c = new THREE.Vector3();
 function rebuildPlatform() {
   const n = mapSize(); setHalf(n / 2);
   tiles.count = n * n;
@@ -1152,7 +1194,7 @@ function rebuildPlatform() {
     if (isEdge) c.lerp(edge, 0.55);
     tiles.setColorAt(k, c); k++;
   }
-  tiles.instanceMatrix.needsUpdate = true; tiles.instanceColor.needsUpdate = true; tileInit(n);
+  tiles.instanceMatrix.needsUpdate = true; tiles.instanceColor.needsUpdate = true; tileInit(n); placeIslands();
 }
 
 /* ---- apply a biome: floor, sky, fog, sea, lighting, luck, music ---- */
@@ -1261,7 +1303,7 @@ function isleMat(bi, tint) {
   if (ft.emap) { m.emissiveMap = ft.emap; m.emissive.set(ft.emi ? 0xffffff : b.glowCol); m.emissiveIntensity = b.glow * 0.8; }
   return m;
 }
-const SCN_R0 = CFG.mapSizes[CFG.mapSizes.length - 1] / 2 + 8;
+const SCN_R0 = CFG.mapSizes[CFG.mapSizes.length - 1] / 2 + 14;
 function buildScenery(id) {
   const [, , near, far] = SCN[id], bi = BIOMES.findIndex(b => b.id === id), mTop = isleMat(bi, 0xffffff), mRock = isleMat(bi, 0x9a9a9a), r = mulberry32(1234 + id.length * 77 + id.charCodeAt(0)), grp = new THREE.Group(), bobs = [];
   const N = 20;
@@ -2332,7 +2374,7 @@ function placeChBoard() {          // a small standing sign ON the platform, rig
 // Next to the challenge board. Every update: bump VERSION and add an entry at the TOP of CHANGELOG (newest first). Keep each line short.
 const VERSION = '2.3.0';
 const CHANGELOG = [
-  { v: '2.3.0', date: '2026-12-19', notes: ['New biome: Cloud Kingdom (rare, 2 own bricks, 120 bricks in all)', 'Weather events + slow day/night: moon, stars, shooting stars', 'Shiny, Golden and Rainbow bricks pay x2, x5, x20', 'Hit sound per rarity, bigger coin burst on every sale', 'Big spawns show whose platform they appeared on', 'Settings: volumes, haptics Off/Low/High, nametag toggle', 'New ABILITIES tab ($750M each): RGB fur, long arms, player push', 'Eye height setting (default 50%): hands reach the floor', '2 more levels per upgrade (map up to 35x35), STATS tab, $100K daily gift', 'Fixed: map invisible after expanding, sinking into the floor'] },
+  { v: '2.3.0', date: '2026-12-19', notes: ['New biome: Cloud Kingdom (rare, 2 own bricks, 120 bricks in all)', 'Weather events + slow day/night: moon, stars, shooting stars', '3 stone islands next to the platform to jump to; $1K coins on them in 5 biomes', 'Shiny, Golden and Rainbow bricks pay x2, x5, x20', 'Hit sound per rarity, bigger coin burst on sales', 'Big spawns show whose platform they appeared on', 'Settings: volumes, haptics Off/Low/High, nametag toggle', 'New ABILITIES tab ($750M each): RGB fur, long arms, player push', 'Eye height setting (default 50%): hands reach the floor', '2 more levels per upgrade (map up to 35x35), STATS tab, $100K daily gift', 'Fixed: map invisible after expanding'] },
   { v: '2.2.0', date: '2026-12-15', notes: ['New SETTINGS tab: effects, music, mic, camera sharing', '6 graphics levels: Ultra Low to MAX (glow, shadows, sparkles)', 'Black and white menu and boards', 'The menu is now a board left of the challenge board', 'Tap the menu with a controller tip to click (no trigger)', 'Menu cursor shows where you tap', 'Movement now uses the official Gorilla Tag locomotion script (Another Axiom, MIT); height calibration removed', 'Smaller ape', 'Island trees, rocks, cacti and mushrooms have textures too', 'Fixed sinking into the floor when a controller starts tracking late', 'New floor textures for all 10 biomes', 'Cleaner start screen'] },
   { v: '2.1.0', short: 'Handheld camera, new menu design, new ape model, size picker' },
   { v: '2.0.0', short: 'Ape Collectors: new name, ape player, voice chat, biomes' },
@@ -3253,7 +3295,7 @@ function tutUpdate(dt) {
 
 /* ============================== MAIN LOOP ============================== */
 function gameFrame(dt) {
-  updateBiome(dt);
+  updateBiome(dt); coinsUpdate(dt, performance.now() / 1000);
   if (combo.n > 0) { combo.t += dt; if (combo.t > CFG.comboWindow) { combo.n = 0; panelDirty = true; } }
   // spawn
   const iv = CFG.spawnInterval(S.lvl.spawn), cap = brickCap();
